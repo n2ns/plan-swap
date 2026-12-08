@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Shortened verbose sidebar hints, notifications and link/unlink confirmation dialogs across all six languages while keeping key safety and action guidance.
 - agy: usage limit queries now run `agy usage --json` first and fall back to `agy -p /usage --output-format json` on older agy versions.
 
 ### Fixed
