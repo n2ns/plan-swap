@@ -212,8 +212,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   }
 
   // The agy tab (shown only while the agy CLI is found); a failure here only loses that tab
+  let refreshAgy: (() => Promise<void>) | undefined;
   try {
-    ctx.subscriptions.push(...registerAgy({ panel, state, labels: new LabelStore(state, 'agy.labels'), runGenericTool: (tool) => runTool('claude', tool, tools) }));
+    ctx.subscriptions.push(...registerAgy({ panel, state, labels: new LabelStore(state, 'agy.labels'), runGenericTool: (tool) => runTool('claude', tool, tools), provideRefresh: (fn) => { refreshAgy = fn; } }));
   } catch (err) {
     console.error('[planswap] agy initialization failed:', err);
   }
@@ -223,7 +224,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.window.registerWebviewViewProvider(VIEW_ID, panel),
     statusBar,
     ...registerCommands({ store, panel, statusBar, labels: claudeLabels, exclusions: claudeExclusions, codex, tools, modelCache: claudeModelCache, checkSubscription: usageOrchestration.checkSubscription,
-      bundledClaude, provideTerminalCheck: (check) => { terminalChecks.claude = check; } }),
+      bundledClaude, provideTerminalCheck: (check) => { terminalChecks.claude = check; }, refreshAgy: () => refreshAgy?.() ?? Promise.resolve() }),
     ...(codex
       ? registerCodexCommands({ store: codex.store, panel, labels: codexLabels, exclusions: codexExclusions, tools, bundledCodex, modelCache, provideTerminalCheck: (check) => { terminalChecks.codex = check; } })
       : []),

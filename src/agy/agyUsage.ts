@@ -1,16 +1,18 @@
 // Antigravity CLI (agy) usage limits and CLI discovery. Imports no vscode.
 //
-// `agy -p /usage --output-format json` answers from the read-only slash command without starting an agent turn,
-// spending quota or leaving a conversation behind (agy changelog); its payload command.data.groups[] holds the model
-// groups, each with buckets {id, name, window ('5h' | 'weekly'), remaining_fraction, reset_time}. It names no account:
-// the caller attributes the answer to the sign-in that was active before and after the query (agyCommands).
+// `agy usage --json` (and its older equivalent `agy -p /usage --output-format json`) answers from the read-only usage
+// command without starting an agent turn, spending quota or leaving a conversation behind (agy changelog); its payload
+// command.data.groups[] holds the model groups, each with buckets {id, name, window ('5h' | 'weekly'),
+// remaining_fraction, reset_time}. It names no account: the caller attributes the answer to the sign-in that was active
+// before and after the query (agyCommands).
 import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { isPlainObject } from '../platform';
 
-const USAGE_ARGS = ['-p', '/usage', '--output-format', 'json'];
+const USAGE_ARGS = ['usage', '--json'];
+const FALLBACK_USAGE_ARGS = ['-p', '/usage', '--output-format', 'json'];
 const USAGE_TIMEOUT_MS = 60_000;
 // How long a stopped query process may take to exit before its result is 'stuck'
 const EXIT_WAIT_MS = 5_000;
@@ -138,17 +140,29 @@ export interface UsageSpawnChild {
 export type AgyUsageSpawn = (command: string, args: string[], options: { cwd: string; windowsHide: boolean; shell: boolean }) => UsageSpawnChild;
 
 /**
- * Runs the usage query with the agy CLI at `cli` in the home folder. Its raw output is only parsed here, never logged
- * or stored; a failure carries no output either. A query that times out or answers too much is stopped, and its result
- * is given only once that process has exited (on Windows through an agy.cmd shim: once taskkill ended its whole tree and
- * the shell exited); when that is not confirmed within exitWaitMs the result is 'stuck', whose `exited` settles when
- * the process is known to be gone (never, when a Windows tree could not be ended), so a switch can wait for it.
+ * Runs the usage query with the agy CLI at `cli` in the home folder (`agy usage --json`, falling back to
+ * `agy -p /usage --output-format json` on older agy builds when the subcommand fails or is unparsed). Its raw output is
+ * only parsed here, never logged or stored; a failure carries no output either. A query that times out or answers too
+ * much is stopped, and its result is given only once that process has exited (on Windows through an agy.cmd shim: once
+ * taskkill ended its whole tree and the shell exited); when that is not confirmed within exitWaitMs the result is
+ * 'stuck', whose `exited` settles when the process is known to be gone (never, when a Windows tree could not be ended),
+ * so a switch can wait for it.
  */
-export function readAgyUsage(cli: string | undefined, options: {
+export async function readAgyUsage(cli: string | undefined, options: {
   spawn?: AgyUsageSpawn; now?: () => number; timeoutMs?: number; platform?: NodeJS.Platform;
   killTree?: (pid: number) => Promise<boolean>; exitWaitMs?: number;
 } = {}): Promise<AgyUsageResult> {
-  if (!cli) return Promise.resolve({ ok: false, reason: 'cliMissing' });
+  if (!cli) return { ok: false, reason: 'cliMissing' };
+  const primary = await runUsageCommand(cli, USAGE_ARGS, options);
+  if (primary.ok || (primary.reason !== 'failed' && primary.reason !== 'unparsed')) return primary;
+  const fallback = await runUsageCommand(cli, FALLBACK_USAGE_ARGS, options);
+  return fallback.ok || fallback.reason === 'stuck' || fallback.reason === 'timeout' ? fallback : primary;
+}
+
+function runUsageCommand(cli: string, args: string[], options: {
+  spawn?: AgyUsageSpawn; now?: () => number; timeoutMs?: number; platform?: NodeJS.Platform;
+  killTree?: (pid: number) => Promise<boolean>; exitWaitMs?: number;
+}): Promise<AgyUsageResult> {
   const run: AgyUsageSpawn = options.spawn ?? ((c, a, o) => spawn(c, a, { ...o, stdio: ['ignore', 'pipe', 'ignore'] }));
   const now = options.now ?? Date.now;
   // An npm-style agy.cmd shim needs a shell on Windows; the arguments are fixed, so nothing user-typed reaches it
@@ -156,7 +170,7 @@ export function readAgyUsage(cli: string | undefined, options: {
   return new Promise((resolve) => {
     let child: UsageSpawnChild;
     try {
-      child = run(shell ? `"${cli}"` : cli, USAGE_ARGS, { cwd: os.homedir(), windowsHide: true, shell });
+      child = run(shell ? `"${cli}"` : cli, args, { cwd: os.homedir(), windowsHide: true, shell });
     } catch (err) {
       resolve({ ok: false, reason: 'failed', detail: err instanceof Error ? err.message : String(err) });
       return;

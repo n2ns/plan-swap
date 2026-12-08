@@ -83,12 +83,52 @@ function fakeSpawn(behave: (child: EventEmitter & UsageSpawnChild & { stdout: Pa
 }
 
 describe('readAgyUsage', () => {
-  test('runs the read-only slash command and parses its answer', async () => {
+  test('runs the usage subcommand and parses its answer', async () => {
     const f = fakeSpawn((c) => { c.stdout.end(ANSWER); c.stdout.on('end', () => c.emit('close', 0)); });
     const r = await readAgyUsage('/opt/agy', { spawn: f.spawn, now: () => NOW });
     assert.ok(r.ok);
     assert.equal(r.usage.windows.length, 3);
-    assert.deepEqual(f.calls, [{ command: '/opt/agy', args: ['-p', '/usage', '--output-format', 'json'] }]);
+    assert.deepEqual(f.calls, [{ command: '/opt/agy', args: ['usage', '--json'] }]);
+  });
+  test('falls back to -p /usage --output-format json when usage --json fails or is unparsed', async () => {
+    for (const mode of ['failed', 'unparsed'] as const) {
+      const calls: string[][] = [];
+      const spawn: AgyUsageSpawn = (_command, args) => {
+        calls.push(args);
+        const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => true });
+        setImmediate(() => {
+          if (calls.length === 1) {
+            if (mode === 'failed') child.emit('close', 1);
+            else { child.stdout.end('{"status":"ERROR"}'); child.stdout.on('end', () => child.emit('close', 0)); }
+          } else {
+            child.stdout.end(ANSWER);
+            child.stdout.on('end', () => child.emit('close', 0));
+          }
+        });
+        return child;
+      };
+      const r = await readAgyUsage('/opt/agy', { spawn, now: () => NOW });
+      assert.ok(r.ok, mode);
+      assert.equal(r.usage.windows.length, 3);
+      assert.deepEqual(calls, [['usage', '--json'], ['-p', '/usage', '--output-format', 'json']]);
+    }
+  });
+  test('does not fall back on timeout, stuck or cliMissing', async () => {
+    const hung = fakeSpawn(() => undefined);
+    assert.deepEqual(await readAgyUsage('/opt/agy', { spawn: hung.spawn, timeoutMs: 20 }), { ok: false, reason: 'timeout' });
+    assert.equal(hung.calls.length, 1);
+    const missing = fakeSpawn((c) => c.emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })));
+    const r = await readAgyUsage('/opt/agy', { spawn: missing.spawn });
+    assert.equal(!r.ok && r.reason, 'cliMissing');
+    assert.equal(missing.calls.length, 1);
+    let stuckCalls = 0;
+    const stuckSpawn: AgyUsageSpawn = () => {
+      stuckCalls++;
+      return Object.assign(new EventEmitter(), { stdout: new PassThrough(), pid: 11, kill: () => true });
+    };
+    const stuck = await readAgyUsage('/opt/agy', { spawn: stuckSpawn, timeoutMs: 10, exitWaitMs: 20 });
+    assert.equal(!stuck.ok && stuck.reason, 'stuck');
+    assert.equal(stuckCalls, 1);
   });
   test('failures carry no CLI output', async () => {
     assert.deepEqual(await readAgyUsage(undefined), { ok: false, reason: 'cliMissing' });

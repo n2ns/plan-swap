@@ -80,6 +80,8 @@ export interface Deps {
   modelCache?: ClaudeModelCache;
   // macOS sign-out before a delete; default logoutClaude with the setting variables and bundledClaude. Tests pass a fake
   logoutClaude?: (dir: string) => Promise<ClaudeLogoutResult>;
+  // agy-side refresh callback (CLI check + live sign-in sync); planswap.refresh invokes it when present
+  refreshAgy?: () => Promise<void>;
 }
 
 /**
@@ -701,6 +703,7 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
     vscode.commands.registerCommand('planswap.refresh', async () => {
       await store.syncWithDisk(labels, exclusions);
       if (codex) await codex.store.syncWithDisk(codex.labels, codex.exclusions);
+      await deps.refreshAgy?.();
       refreshUi();
     }),
     vscode.window.onDidCloseTerminal((terminal) => {

@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- agy: usage limit queries now run `agy usage --json` first and fall back to `agy -p /usage --output-format json` on older agy versions.
+
+### Fixed
+
+- agy: the inline remove confirmation now says that only PlanSwap's saved copy is deleted and agy's own sign-in is untouched, instead of promising a separate folder-deletion prompt.
+- agy: closing an agy terminal and running **Refresh** (`planswap.refresh`) now sync agy's sign-in and CLI availability (including on macOS and Windows), and a new sign-in seen via the token file watcher queries its usage limits right away.
+- agy: switching now prevents a concurrent usage query from starting while a switch is waiting or running, skips querying intermediate accounts during back-to-back switches, refreshes the panel when the current account's plan name changes, and maps agy plan colors (`Free`, `Pro`, `Ultra`) independently of Codex.
+
 ## [0.7.2] - 2026-11-26
 
 ### Added

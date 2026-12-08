@@ -183,6 +183,10 @@ function planClass(plan: string | undefined, mode: TabMode): string {
     if (/^Ultra\b/i.test(plan)) return 'tier3';
     if (/^Max\b/i.test(plan)) return 'tier2';
     if (/^Pro\b/i.test(plan)) return 'tier1';
+  } else if (mode === 'agy') {
+    if (/\bUltra\b/i.test(plan)) return 'tier3';
+    if (/\bPro\b/i.test(plan)) return 'tier1';
+    if (/\bFree\b/i.test(plan)) return 'tier0';
   } else {
     if (/^Pro\s*Lite\b/i.test(plan)) return 'tier2';
     if (/^Pro\b/i.test(plan)) return 'tier3';
@@ -1269,7 +1273,7 @@ class Page {
         'li',
         { class: classes.concat('is-confirming').join(' '), 'data-plan': planClass(a.plan, this.mode), 'data-dir': a.dir },
         h('div', { class: 'confirm-text' }, h('vscode-icon', { name: 'trash' }), t('confirm.text', { name: a.label })),
-        h('div', { class: 'confirm-hint' }, t('confirm.hint')),
+        h('div', { class: 'confirm-hint' }, t(this.mode === 'agy' ? 'agy.confirmHint' : 'confirm.hint')),
         h(
           'div',
           { class: 'confirm-actions' },
@@ -1294,7 +1298,7 @@ class Page {
     const editing = this.renamingDir === a.dir && !!this.renameField;
     const selected = this.mode === 'codex' && a.isSelected === true;
     // The host refuses a Codex switch to the external directory (it never becomes the selection), so it offers none
-    // agy: only saved accounts can be switched to; an unrecognized sign-in (the external row) has nothing to switch to
+    // agy: every saved non-current account can be switched to (an unrecognized sign-in is shown as a notice banner)
     const canSwitch = (!a.isCurrent || (this.mode === 'codex' && a.isSelected === false)) && !(this.mode !== 'claude' && a.kind === 'external');
     if (editing) classes.push('is-editing');
 

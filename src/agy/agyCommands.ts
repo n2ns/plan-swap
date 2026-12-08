@@ -44,6 +44,8 @@ export interface AgyDeps {
   readUsage?: (cli: string | undefined) => Promise<AgyUsageResult>;
   // How long a switch waits for a stopped usage query process to exit before it is refused (default 5 s)
   exitWaitMs?: number;
+  // Receives this module's refresh callback so planswap.refresh also re-checks the CLI and live sign-in
+  provideRefresh?: (refresh: () => Promise<void>) => void;
 }
 
 /** The localized text of an agy error code. */
@@ -72,6 +74,11 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   let usageRun: Promise<void> | undefined;
   // A stopped usage query whose process was not confirmed gone; cleared once it is
   let queryExit: Promise<void> | undefined;
+  // Active and queued switch operations; while > 0 no new usage query starts so readUsage never overlaps switchTo
+  let switching = 0;
+  let switchChain: Promise<void> = Promise.resolve();
+  // Terminals opened by this tab, so closing one after signing in refreshes the live sign-in on macOS / Windows too
+  const terminals = new Set<vscode.Terminal>();
 
   const labelOf = (a: AgyAccount): string => labels.get(a.name) ?? defaultLabel(a.email);
   const usageCache = (): Record<string, AgyUsage> => state.get<Record<string, AgyUsage>>(USAGE_KEY) ?? {};
@@ -133,24 +140,33 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     panel.setAgySource(cli ? source : undefined);
   };
 
-  // Reads (and saves) agy's sign-in; refreshes the panel when anything shown changed
+  // Reads (and saves) agy's sign-in; refreshes the panel when anything shown changed (including a renewed plan name)
+  const syncSnapshot = (): string => JSON.stringify([live, blocked, readError, accounts.list().map((a) => [a.name, a.login.doc.tier_display_name ?? null])]);
   const syncLive = async (): Promise<void> => {
     if (!cli) return;
-    const before = JSON.stringify([live, blocked, readError]);
+    const before = syncSnapshot();
     try {
       [live, blocked] = await Promise.all([accounts.sync(), store.blocked()]);
       readError = undefined;
     } catch (err) {
       readError = errorMessage(err);
     }
-    if (JSON.stringify([live, blocked, readError]) !== before) panel.refresh();
+    if (syncSnapshot() !== before) panel.refresh();
   };
 
   // Usage of the signed-in account, kept only when agy was signed in to it before and after the query. An automatic
-  // request joins a running query; a manual one, and the one after a switch (fresh), wait for it and run their own
+  // request joins a running query (and yields to an in-flight switch); a manual one, and the one after a switch
+  // (fresh), wait for any running query or switch and run their own
   const refreshUsage = async (manual: boolean, fresh = false): Promise<void> => {
-    if (usageRun && !manual && !fresh) return usageRun;
-    while (usageRun) await usageRun;
+    if (!manual && !fresh) {
+      if (switching > 0) return;
+      if (usageRun) return usageRun;
+    }
+    while (usageRun || switching > 0) {
+      if (usageRun) await usageRun;
+      else await switchChain;
+      if (!manual && !fresh && switching > 0) return;
+    }
     // Cleared only while it is still this run: a run that returns before its first await settles before it is stored
     const run = runUsage(manual);
     usageRun = run;
@@ -213,10 +229,11 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     if (last === undefined || Date.now() - last > USAGE_STALE_MS) void refreshUsage(false);
   };
 
-  const switchTo = async (a: AgyAccount): Promise<void> => {
+  const runSwitch = async (a: AgyAccount): Promise<boolean> => {
+    let switched = false;
     try {
       // A running usage query's agy must not renew and write back the previous sign-in after the switch: wait for it,
-      // and refuse while a stopped query's process is not confirmed gone
+      // and refuse while a stopped query's process is not confirmed gone. switching > 0 keeps new queries from starting
       while (usageRun) await usageRun;
       if (queryExit) {
         const pending = queryExit;
@@ -227,9 +244,9 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
       }
       const result = await accounts.switchTo(a.name);
       if (result === 'switched') {
+        switched = true;
         void vscode.window.showInformationMessage(t('agy.switched', { label: labelOf(a) }));
         live = { current: a.name, signedIn: true, unrecognized: false };
-        void refreshUsage(false, true);
       }
     } catch (err) {
       void vscode.window.showErrorMessage(t('agy.switchFailed', { error: errorMessage(err) }));
@@ -237,6 +254,21 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
       await syncLive();
       panel.refresh();
     }
+    return switched;
+  };
+
+  const switchTo = async (a: AgyAccount): Promise<void> => {
+    switching++;
+    let switched = false;
+    const run = switchChain.then(async () => { switched = await runSwitch(a); });
+    switchChain = run.catch(() => undefined);
+    try {
+      await run;
+    } finally {
+      switching--;
+    }
+    // Skip querying the intermediate account when another switch is already queued behind this one
+    if (switched && switching === 0) void refreshUsage(false, true);
   };
 
   const openTerminal = (a: AgyAccount | undefined): void => {
@@ -246,6 +278,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     // (a newline) must never be typed into a terminal
     if (!isWindows() && hasControlChars(cli)) return;
     const terminal = vscode.window.createTerminal({ name: a ? `Antigravity (${labelOf(a)})` : 'Antigravity', shellPath: accountTerminalShell() });
+    terminals.add(terminal);
     terminal.sendText(isWindows() ? 'agy' : shQuote(cli));
     terminal.show();
   };
@@ -337,12 +370,23 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     }
   });
 
+  deps.provideRefresh?.(async () => {
+    syncCli();
+    await syncLive();
+    refreshIfStale();
+  });
+
   syncCli();
   void syncLive().then(refreshIfStale);
 
   const disposables: vscode.Disposable[] = [
     vscode.window.onDidChangeWindowState((e) => {
       if (!e.focused) return;
+      syncCli();
+      void syncLive().then(refreshIfStale);
+    }),
+    vscode.window.onDidCloseTerminal((terminal) => {
+      if (!terminals.delete(terminal)) return;
       syncCli();
       void syncLive().then(refreshIfStale);
     }),
@@ -364,7 +408,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   if (store.kind === 'file') {
     const file = agyTokenFile();
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)));
-    const changed = (): void => void syncLive();
+    const changed = (): void => void syncLive().then(refreshIfStale);
     disposables.push(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
   }
   return disposables;

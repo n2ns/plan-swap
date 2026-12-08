@@ -59,12 +59,12 @@ beforeEach(() => {
 afterEach(() => { for (const d of disposables) d.dispose(); disposables = []; });
 after(() => tmp.restore());
 
-function start(options: { cli?: string; exitWaitMs?: number } = { cli: '/opt/agy' }): AgyAccounts {
+function start(options: { cli?: string; exitWaitMs?: number; provideRefresh?: (refresh: () => Promise<void>) => void } = { cli: '/opt/agy' }): AgyAccounts {
   const { cli } = options;
   const accounts = new AgyAccounts(store, agyAccountsRoot(tmp.home));
   disposables = registerAgy({
     panel: panel as unknown as AccountsPanel, state, labels: new LabelStore(state, 'agy.labels'), runGenericTool: async () => undefined,
-    store, accounts, findCli: () => cli, readUsage: (c) => usage(c), exitWaitMs: options.exitWaitMs,
+    store, accounts, findCli: () => cli, readUsage: (c) => usage(c), exitWaitMs: options.exitWaitMs, provideRefresh: options.provideRefresh,
   });
   return accounts;
 }
@@ -252,4 +252,86 @@ test('a refresh while a stopped query has not exited leaves no finished run behi
   focus!({ focused: true });
   for (let i = 0; i < 10; i++) await settle();
   assert.equal(queries, 2, 'an automatic refresh queries again once the stopped process exited');
+});
+
+test('provideRefresh syncs a new sign-in and queries stale usage', async () => {
+  let refresh!: () => Promise<void>;
+  start({ cli: '/opt/agy', provideRefresh: (fn) => { refresh = fn; } });
+  await settle();
+  store.value = JSON.stringify(doc('fresh@example.com', 'rf'));
+  usage = async () => fullUsage(30);
+  await refresh();
+  for (let i = 0; i < 5; i++) await settle();
+  assert.deepEqual(panel.rows().map((r) => [r.email, r.isCurrent]), [['fresh@example.com', true]]);
+  assert.deepEqual(panel.rows()[0].usage?.windows, [{ usedPercent: 30, windowMinutes: 300, scope: 'Gemini Models' }]);
+});
+
+test('closing an agy terminal syncs the live sign-in and queries stale usage', async (ctx) => {
+  let closed: ((t: vscode.Terminal) => void) | undefined;
+  ctx.mock.method(vscode.window, 'onDidCloseTerminal', (listener: (t: vscode.Terminal) => void) => {
+    closed = listener;
+    return { dispose() {} };
+  });
+  const created = ctx.mock.method(window, 'createTerminal', window.createTerminal);
+  start();
+  await settle();
+  await panel.handler!({ type: 'tool', mode: 'agy', tool: 'agySignIn' });
+  const term = created.mock.calls[0].result as unknown as vscode.Terminal;
+  store.value = JSON.stringify(doc('signed@example.com', 'rs'));
+  usage = async () => fullUsage(15);
+  closed!({} as vscode.Terminal);
+  await settle();
+  assert.equal(panel.rows().length, 0, 'unrelated terminal close does not sync');
+  closed!(term);
+  for (let i = 0; i < 8; i++) await settle();
+  assert.deepEqual(panel.rows().map((r) => [r.email, r.isCurrent]), [['signed@example.com', true]]);
+  assert.deepEqual(panel.rows()[0].usage?.windows, [{ usedPercent: 15, windowMinutes: 300, scope: 'Gemini Models' }]);
+});
+
+test('syncLive refreshes the panel when the same account\'s tier_display_name changes', async () => {
+  let refresh!: () => Promise<void>;
+  start({ cli: '/opt/agy', provideRefresh: (fn) => { refresh = fn; } });
+  store.value = JSON.stringify({ ...doc('a@example.com', 'ra'), tier_display_name: 'Free' });
+  await refresh();
+  const refreshesBefore = panel.refreshes;
+  store.value = JSON.stringify({ ...doc('a@example.com', 'ra'), tier_display_name: 'Google AI Pro' });
+  await refresh();
+  assert.ok(panel.refreshes > refreshesBefore);
+  assert.equal(panel.rows()[0].plan, 'Google AI Pro');
+});
+
+test('a refresh during a switch waiting for a stopped query waits until the switch finishes, and queued switches query only the final account', async () => {
+  const accounts = start({ cli: '/opt/agy', exitWaitMs: 500 });
+  store.value = JSON.stringify(doc('c@example.com', 'rc'));
+  await accounts.sync();
+  store.value = JSON.stringify(doc('b@example.com', 'rb'));
+  await accounts.sync();
+  store.value = JSON.stringify(doc('a@example.com', 'ra'));
+  await accounts.sync();
+
+  let releaseStuck!: () => void;
+  const stuckExited = new Promise<void>((r) => { releaseStuck = r; });
+  const queriedFor: string[] = [];
+  let call = 0;
+  usage = async () => {
+    if (++call === 1) return { ok: false, reason: 'stuck', exited: stuckExited };
+    queriedFor.push(JSON.parse(store.value!).id_token_email);
+    return fullUsage(25);
+  };
+  await panel.handler!({ type: 'tool', mode: 'agy', tool: 'refreshUsage' });
+
+  const b = panel.rows().find((r) => r.email === 'b@example.com')!;
+  const c = panel.rows().find((r) => r.email === 'c@example.com')!;
+  const switchB = panel.handler!({ type: 'switch', mode: 'agy', dir: b.dir });
+  await settle();
+  const manualRefresh = panel.handler!({ type: 'tool', mode: 'agy', tool: 'refreshUsage' });
+  const switchC = panel.handler!({ type: 'switch', mode: 'agy', dir: c.dir });
+  releaseStuck();
+  await Promise.all([switchB, switchC, manualRefresh]);
+  for (let i = 0; i < 8; i++) await settle();
+
+  assert.equal(JSON.parse(store.value!).id_token_email, 'c@example.com');
+  assert.ok(!queriedFor.includes('a@example.com'), 'no query ran before switchB completed');
+  assert.ok(!queriedFor.includes('b@example.com'), 'intermediate queued account b was not queried');
+  assert.ok(queriedFor.includes('c@example.com'));
 });
