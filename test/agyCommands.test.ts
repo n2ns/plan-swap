@@ -4,7 +4,7 @@ import { after, afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { AgyAccounts, accountName, agyAccountsRoot } from '../src/agy/agyAccounts';
-import { registerAgy } from '../src/agy/agyCommands';
+import { registerAgy, type AgyDeps } from '../src/agy/agyCommands';
 import type { AgyErrorCode, LiveStore } from '../src/agy/agyLogin';
 import type { AgyUsageResult } from '../src/agy/agyUsage';
 import type { AccountsPanel, PanelSource } from '../src/accountsPanel';
@@ -45,6 +45,7 @@ let store: MemoryStore;
 let panel: FakePanel;
 let state: MemoryMemento;
 let disposables: vscode.Disposable[] = [];
+let readPlan: NonNullable<AgyDeps['readPlan']>;
 let usage: (cli: string | undefined) => Promise<AgyUsageResult>;
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -54,6 +55,7 @@ beforeEach(() => {
   store = new MemoryStore();
   panel = new FakePanel();
   state = new MemoryMemento();
+  readPlan = async () => ({});
   usage = async () => ({ ok: false, reason: 'timeout' });
 });
 afterEach(() => { for (const d of disposables) d.dispose(); disposables = []; });
@@ -64,7 +66,7 @@ function start(options: { cli?: string; exitWaitMs?: number; provideRefresh?: (r
   const accounts = new AgyAccounts(store, agyAccountsRoot(tmp.home));
   disposables = registerAgy({
     panel: panel as unknown as AccountsPanel, state, labels: new LabelStore(state, 'agy.labels'), runGenericTool: async () => undefined,
-    store, accounts, findCli: () => cli, readUsage: (c) => usage(c), exitWaitMs: options.exitWaitMs, provideRefresh: options.provideRefresh,
+    store, accounts, readPlan: (...args) => readPlan(...args), findCli: () => cli, readUsage: (c) => usage(c), exitWaitMs: options.exitWaitMs, provideRefresh: options.provideRefresh,
   });
   return accounts;
 }
@@ -297,7 +299,12 @@ test('syncLive refreshes the panel when the same account\'s tier_display_name ch
   store.value = JSON.stringify({ ...doc('a@example.com', 'ra'), tier_display_name: 'Google AI Pro' });
   await refresh();
   assert.ok(panel.refreshes > refreshesBefore);
-  assert.equal(panel.rows()[0].plan, 'Google AI Pro');
+  assert.equal(panel.rows()[0].plan, 'Pro');
+  for (const [tier, label] of [['Google AI Plus', 'Plus'], ['Free', 'Free'], ['Enterprise', 'Enterprise']]) {
+    store.value = JSON.stringify({ ...doc('a@example.com', 'ra'), tier_display_name: tier });
+    await refresh();
+    assert.equal(panel.rows()[0].plan, label);
+  }
 });
 
 test('a refresh during a switch waiting for a stopped query waits until the switch finishes, and queued switches query only the final account', async () => {
@@ -334,4 +341,88 @@ test('a refresh during a switch waiting for a stopped query waits until the swit
   assert.ok(!queriedFor.includes('a@example.com'), 'no query ran before switchB completed');
   assert.ok(!queriedFor.includes('b@example.com'), 'intermediate queued account b was not queried');
   assert.ok(queriedFor.includes('c@example.com'));
+});
+
+test('agy keeps the last verified plan with its account when a later lookup fails', async () => {
+  store.value = JSON.stringify(doc('a@example.com', 'ra'));
+  usage = async () => fullUsage(30);
+  await state.update('agy.usage', { [accountName('a@example.com')]: { windows: [], checkedAt: Date.now() } });
+  readPlan = async () => ({ plan: 'Google AI Ultra' });
+  start();
+  await settle();
+  assert.equal(panel.rows()[0].plan, 'Ultra');
+  readPlan = async () => ({});
+  await stubCommands.registered['planswap.agy.refreshUsage']();
+  assert.equal(panel.rows()[0].plan, 'Ultra');
+  assert.equal(state.get<Record<string, { plan?: string }>>('agy.usage')?.[accountName('a@example.com')].plan, 'Google AI Ultra');
+  assert.equal(Object.hasOwn(panel.rows()[0].usage!, 'plan'), false);
+  store.value = JSON.stringify(doc('b@example.com', 'rb'));
+  await stubCommands.registered['planswap.agy.refreshUsage']();
+  const previous = panel.rows().find((row) => !row.isCurrent)!;
+  assert.equal(panel.rows().find((row) => row.isCurrent)?.plan, undefined);
+  assert.equal(previous.plan, 'Ultra');
+  await panel.handler!({ type: 'remove', mode: 'agy', dir: previous.dir });
+  assert.ok(!JSON.stringify(state.get('agy.usage')).includes('Ultra'));
+});
+
+test('agy drops a plan if the live account changes during the hidden query', async () => {
+  store.value = JSON.stringify(doc('a@example.com', 'ra'));
+  usage = async () => fullUsage(30);
+  readPlan = async () => {
+    store.value = JSON.stringify(doc('b@example.com', 'rb'));
+    return { plan: 'Google AI Pro' };
+  };
+  start();
+  await settle();
+  assert.deepEqual(panel.rows().map((row) => row.plan), [undefined, undefined]);
+});
+
+test('agy refuses to switch until the hidden terminal has exited', async () => {
+  const accounts = start({ cli: '/opt/agy', exitWaitMs: 10 });
+  await settle();
+  store.value = JSON.stringify(doc('b@example.com', 'rb'));
+  await accounts.sync();
+  store.value = JSON.stringify(doc('a@example.com', 'ra'));
+  usage = async () => fullUsage(30);
+  let exit!: () => void;
+  const exited = new Promise<void>((resolve) => { exit = resolve; });
+  readPlan = async () => ({ exited });
+  await stubCommands.registered['planswap.agy.refreshUsage']();
+  const dir = panel.rows().find((row) => !row.isCurrent)!.dir;
+  await panel.handler!({ type: 'switch', mode: 'agy', dir });
+  assert.equal(panel.rows().find((row) => row.isCurrent)?.email, 'a@example.com');
+  exit();
+  await settle();
+  readPlan = async () => ({});
+  await panel.handler!({ type: 'switch', mode: 'agy', dir });
+  await settle();
+  assert.equal(panel.rows().find((row) => row.isCurrent)?.email, 'b@example.com');
+});
+
+test('a second window cannot switch while another window is reading a plan', async () => {
+  const accounts = start();
+  await settle();
+  store.value = JSON.stringify(doc('b@example.com', 'rb'));
+  await accounts.sync();
+  store.value = JSON.stringify(doc('a@example.com', 'ra'));
+  usage = async () => fullUsage(30);
+  let finish!: () => void;
+  readPlan = () => new Promise((resolve) => { finish = () => resolve({}); });
+  const query = stubCommands.registered['planswap.agy.refreshUsage']();
+  await settle();
+  const other = new FakePanel();
+  disposables.push(...registerAgy({
+    panel: other as unknown as AccountsPanel, state, labels: new LabelStore(state, 'agy.labels'), store,
+    accounts: new AgyAccounts(store, agyAccountsRoot(tmp.home)), findCli: () => '/opt/agy',
+    readUsage: async () => ({ ok: false, reason: 'timeout' }), exitWaitMs: 10, runGenericTool: async () => undefined,
+  }));
+  await settle();
+  const dir = other.rows().find((row) => row.email === 'b@example.com')!.dir;
+  await other.handler!({ type: 'switch', mode: 'agy', dir });
+  assert.equal((await accounts.sync()).current, accountName('a@example.com'));
+  finish();
+  await query;
+  await other.handler!({ type: 'switch', mode: 'agy', dir });
+  await settle();
+  assert.equal((await accounts.sync()).current, accountName('b@example.com'));
 });

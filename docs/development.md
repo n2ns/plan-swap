@@ -35,7 +35,7 @@ The rules (what must pass before committing, temporary HOME, fake processes, no 
 npm install
 npm run typecheck          # host, Webview and test type-check scopes
 npm test                   # bundle test/*.test.ts, run node --test
-npm run build              # host to dist/extension.js, frontend to dist/media/
+npm run build              # host and agyPlanStatus.js to dist/, frontend to dist/media/
 npm run watch              # esbuild watch (both entries)
 npm run test:integration   # real VS Code smoke tests (Linux/WSL with a display)
 npm run test:ui            # Webview layout and interaction checks in Chromium

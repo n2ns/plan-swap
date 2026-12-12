@@ -161,6 +161,8 @@ cmd.exe /c 'start "" "vscode://n2ns.planswap/switch?account=default&distro=Ubunt
 2. 要新增另一個帳號，請按一下 **+**，再按一下 **開啟 agy**。在 agy 中執行 `/logout`，再執行 `/login` 並登入另一個 Google 帳號。PlanSwap 會儲存它，先前的帳號仍保留在清單中。
 3. 要切換，請按一下卡片上的切換按鈕、按兩下卡片，或在命令選擇區中執行 **切換 Antigravity 帳號**（位於 **Antigravity 帳號** 下）。切換不需要確認。此後啟動的 agy 工作階段使用該帳號；已在執行的工作階段在重新啟動前仍使用原帳號。
 
+如果登入資訊中沒有方案名稱，PlanSwap 會在重新整理用量後透過隱藏的 agy 工作階段查詢。每張卡片保留上次確認的方案，其他帳號需切換過去才能首次查詢。
+
 目前帳號的卡片顯示 agy `/usage` 提供的每個模型群組的用量額度（5小時和7天），可用重新整理按鈕或 **重新整理 Antigravity 用量額度** 重新整理。其他卡片保留上次的數值並顯示查詢時間。只有目前帳號的卡片有終端機按鈕，且不能移除；移除其他卡片只會刪除 PlanSwap 儲存的登入副本。
 
 **工具** 中，**規則** 會列出已存在的 agy 全域規則檔（`~/.gemini/GEMINI.md`、`~/.gemini/AGENTS.md`、`~/.gemini/config/` 下的同名兩個檔案，以及 `~/.gemini/config/rules/` 中的 `.md` 檔），開啟你選取的那個；一個都沒有時，會詢問是否建立 `~/.gemini/GEMINI.md`。**agy 設定** 開啟 `~/.gemini/antigravity-cli/settings.json`（不存在時詢問是否建立），**更新 CLI** 在終端機中執行 `agy update`。

@@ -161,6 +161,8 @@ La pestaña **agy** aparece cuando la CLI de Antigravity (`agy`) está instalada
 2. Para añadir otra cuenta, haz clic en **+** y luego en **Abrir agy**. En agy, ejecuta `/logout`, luego `/login`, e inicia sesión con la otra cuenta de Google. PlanSwap la guarda y la cuenta anterior sigue en la lista.
 3. Para cambiar, haz clic en el botón de cambiar de una tarjeta, haz doble clic en ella o ejecuta **Cambiar de cuenta de Antigravity** (en **Cuenta de Antigravity** de la paleta de comandos). No hay confirmación. Las sesiones de agy que inicies después usan esa cuenta; las que ya están en marcha conservan la suya hasta que las reinicies.
 
+Si faltan los datos del plan al iniciar sesión, PlanSwap los consulta en una sesión oculta de agy al actualizar el uso. Cada tarjeta conserva el último plan verificado. Cambia a cada cuenta para consultarlo por primera vez.
+
 La tarjeta de la cuenta actual muestra los límites de uso de cada grupo de modelos (5 h y 7 días) según el `/usage` de agy. Actualízalos con el botón de actualizar o con **Actualizar límites de uso de Antigravity**. Las demás tarjetas conservan sus últimos valores y muestran cuándo se consultaron. Solo la tarjeta actual tiene botón de terminal y no se puede quitar; quitar otra tarjeta solo borra la copia de su sesión que guarda PlanSwap.
 
 En **Herramientas**, **Reglas** muestra los archivos de reglas globales de agy que existen (`~/.gemini/GEMINI.md`, `~/.gemini/AGENTS.md`, los mismos dos en `~/.gemini/config/` y los archivos `.md` de `~/.gemini/config/rules/`) y abre el que elijas; si no hay ninguno, ofrece crear `~/.gemini/GEMINI.md`. **Ajustes de agy** abre `~/.gemini/antigravity-cli/settings.json` (y ofrece crearlo si falta), y **Actualizar CLI** ejecuta `agy update` en un terminal.

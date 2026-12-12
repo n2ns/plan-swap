@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- agy cards can now show the subscription name even when the saved sign-in omits it. PlanSwap reads it from a hidden agy session and keeps the last verified name for each account. Cards omit the `Google AI` prefix.
+
 ## [0.7.3] - 2026-12-08
 
 ### Changed

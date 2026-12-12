@@ -16,8 +16,9 @@ for (const f of ['codicon.css', 'codicon.ttf']) {
 const contexts = await Promise.all([
   // Extension host: Node 22 is the runtime bundled with the oldest supported editor server (VS Code 1.107 core)
   esbuild.context({
-    entryPoints: ['src/extension.ts'],
-    outfile: 'dist/extension.js',
+    entryPoints: ['src/extension.ts', 'src/agy/agyPlanStatus.ts'],
+    outdir: 'dist',
+    entryNames: '[name]',
     bundle: true,
     format: 'cjs',
     platform: 'node',

@@ -20,12 +20,19 @@ import type { AccountView, FromWebview, ToolId } from '../protocol';
 import { accountTerminalShell, hasControlChars, shQuote } from '../terminalShell';
 import { AgyAccounts, type AgyAccount, type LiveState } from './agyAccounts';
 import { AgyError, agyTokenFile, liveStore, type AgyErrorCode, type LiveStore } from './agyLogin';
+import { claimAgySession, readAgyPlan } from './agyPlan';
 import { openAgyRules, openAgySettings, updateAgy } from './agyTools';
 import { findAgy, readAgyUsage, type AgyUsage, type AgyUsageResult } from './agyUsage';
 
 const MODE = 'agy';
 const ORDER_KEY = 'agy.order';
 const USAGE_KEY = 'agy.usage';
+type Observation = AgyUsage & { plan?: string };
+
+function savedPlan(a: AgyAccount): string | undefined {
+  const tier = a.login.doc.tier_display_name;
+  return typeof tier === 'string' && tier.trim() ? tier.trim() : undefined;
+}
 // The signed-in account's limits are queried again on focus once its last observation is this old
 const USAGE_STALE_MS = 15 * 60_000;
 // Footer tools that do not depend on the tab; the page's own tools are in agyTools
@@ -41,6 +48,7 @@ export interface AgyDeps {
   store?: LiveStore;
   accounts?: AgyAccounts;
   findCli?: () => string | undefined;
+  readPlan?: typeof readAgyPlan;
   readUsage?: (cli: string | undefined) => Promise<AgyUsageResult>;
   // How long a switch waits for a stopped usage query process to exit before it is refused (default 5 s)
   exitWaitMs?: number;
@@ -67,6 +75,8 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   const accounts = deps.accounts ?? new AgyAccounts(store);
   const findCli = deps.findCli ?? (() => findAgy());
   const readUsage = deps.readUsage ?? ((cli) => readAgyUsage(cli));
+  const readPlan = deps.readPlan ?? readAgyPlan;
+  const lifetime = new AbortController();
   let cli = findCli();
   let live: LiveState | undefined;
   let blocked: AgyErrorCode | undefined;
@@ -81,7 +91,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   const terminals = new Set<vscode.Terminal>();
 
   const labelOf = (a: AgyAccount): string => labels.get(a.name) ?? defaultLabel(a.email);
-  const usageCache = (): Record<string, AgyUsage> => state.get<Record<string, AgyUsage>>(USAGE_KEY) ?? {};
+  const usageCache = (): Record<string, Observation> => state.get<Record<string, Observation>>(USAGE_KEY) ?? {};
 
   // Saved accounts in the stored order (new ones last, by folder name)
   const ordered = (): AgyAccount[] => {
@@ -102,7 +112,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     const current = currentName();
     return ordered().map((a) => {
       const isCurrent = current === a.name;
-      const tier = a.login.doc.tier_display_name;
+      const observation = cache[a.name];
       return {
         kind: 'named',
         name: a.name,
@@ -110,11 +120,11 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         dir: a.dir,
         dirLabel: tildify(a.dir),
         email: a.email,
-        plan: typeof tier === 'string' && tier.trim() ? tier.trim() : undefined,
+        plan: (savedPlan(a) ?? observation?.plan)?.replace(/^Google AI\s+/i, ''),
         loggedIn: true,
         usageEligible: isCurrent,
         isCurrent,
-        usage: Object.hasOwn(cache, a.name) ? cache[a.name] : undefined,
+        usage: observation && { windows: observation.windows, checkedAt: observation.checkedAt },
       };
     });
   };
@@ -174,6 +184,31 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     return run;
   };
 
+  const waitForQueryExit = (exited: Promise<void>): void => {
+    queryExit = exited;
+    void exited.then(() => { if (queryExit === exited) queryExit = undefined; });
+  };
+
+  const queryPlan = async (binary: string, name: string): Promise<string | undefined> => {
+    const release = await claimAgySession(state, 0);
+    if (!release) return;
+    let pending: Promise<void> | undefined;
+    try {
+      if (await store.blocked() || (await accounts.sync()).current !== name || lifetime.signal.aborted) return;
+      const probe = await readPlan(binary, name, lifetime.signal);
+      if (probe.exited) {
+        pending = probe.exited;
+        waitForQueryExit(pending.then(release).catch(() => undefined));
+        return;
+      }
+      if (!probe.plan || lifetime.signal.aborted || await store.blocked()) return;
+      live = await accounts.sync();
+      if (live.current === name) return probe.plan;
+    } finally {
+      if (!pending) await release();
+    }
+  };
+
   const runUsage = async (manual: boolean): Promise<void> => {
     try {
       // A stopped query that has not exited yet: no second agy beside it
@@ -194,9 +229,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
       }
       const result = await readUsage(cli);
       if (!result.ok && result.reason === 'stuck') {
-        const exited = result.exited;
-        queryExit = exited;
-        void exited.then(() => { if (queryExit === exited) queryExit = undefined; });
+        waitForQueryExit(result.exited);
         if (manual) void vscode.window.showWarningMessage(t('agy.usage.stuck'));
         return;
       }
@@ -214,7 +247,23 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         return;
       }
       const name = before.current;
-      await state.updateWith<Record<string, AgyUsage>>(USAGE_KEY, (cache) => ({ ...(cache ?? {}), [name]: result.usage }));
+      const account = accounts.find(name);
+      if (!account) return;
+      const tier = savedPlan(account);
+      await state.updateWith<Record<string, Observation>>(USAGE_KEY, (cache) => {
+        const plan = tier ?? cache?.[name]?.plan;
+        return { ...cache, [name]: plan ? { ...result.usage, plan } : result.usage };
+      });
+      if (tier || !cli || switching || lifetime.signal.aborted) return;
+      panel.refresh();
+      // The optional interactive lookup stays inside usageRun, so a switch cannot overlap it.
+      const plan = await queryPlan(cli, name).catch(() => undefined);
+      if (!plan) return;
+      await state.updateWith<Record<string, Observation>>(USAGE_KEY, (cache) => {
+        const current = cache?.[name];
+        if (!current || (current.checkedAt !== result.usage.checkedAt && current.plan)) return cache ?? {};
+        return { ...cache, [name]: { ...current, plan } };
+      });
     } catch (err) {
       if (manual) void vscode.window.showWarningMessage(t('agy.usage.failed', { error: errorMessage(err) }));
     } finally {
@@ -222,11 +271,12 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     }
   };
 
-  const refreshIfStale = (): void => {
+  const refreshIfStale = (activation = false): void => {
     const current = currentName();
     if (!cli || !current) return;
-    const last = usageCache()[current]?.checkedAt;
-    if (last === undefined || Date.now() - last > USAGE_STALE_MS) void refreshUsage(false);
+    const last = usageCache()[current];
+    // Also fill cards upgraded from a version that cached only usage.
+    if (!last || Date.now() - last.checkedAt > USAGE_STALE_MS || (activation && !last.plan)) void refreshUsage(false);
   };
 
   const runSwitch = async (a: AgyAccount): Promise<boolean> => {
@@ -242,7 +292,9 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         clearTimeout(timer);
         if (!gone) throw new AgyError('queryRunning');
       }
-      const result = await accounts.switchTo(a.name);
+      const release = await claimAgySession(state, deps.exitWaitMs ?? 5_000);
+      if (!release) throw new AgyError('queryRunning');
+      const result = await accounts.switchTo(a.name).finally(release);
       if (result === 'switched') {
         switched = true;
         void vscode.window.showInformationMessage(t('agy.switched', { label: labelOf(a) }));
@@ -292,7 +344,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     try {
       await accounts.remove(a.name);
       await labels.remove(a.name);
-      await state.updateWith<Record<string, AgyUsage>>(USAGE_KEY, (cache) => {
+      await state.updateWith<Record<string, Observation>>(USAGE_KEY, (cache) => {
         const next = { ...(cache ?? {}) };
         delete next[a.name];
         return next;
@@ -377,18 +429,19 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   });
 
   syncCli();
-  void syncLive().then(refreshIfStale);
+  void syncLive().then(() => refreshIfStale(true));
 
   const disposables: vscode.Disposable[] = [
+    { dispose: () => lifetime.abort() },
     vscode.window.onDidChangeWindowState((e) => {
       if (!e.focused) return;
       syncCli();
-      void syncLive().then(refreshIfStale);
+      void syncLive().then(() => refreshIfStale());
     }),
     vscode.window.onDidCloseTerminal((terminal) => {
       if (!terminals.delete(terminal)) return;
       syncCli();
-      void syncLive().then(refreshIfStale);
+      void syncLive().then(() => refreshIfStale());
     }),
     vscode.commands.registerCommand('planswap.agy.switchAccount', async () => {
       if (!cli) return;
@@ -408,7 +461,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   if (store.kind === 'file') {
     const file = agyTokenFile();
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)));
-    const changed = (): void => void syncLive().then(refreshIfStale);
+    const changed = (): void => void syncLive().then(() => refreshIfStale());
     disposables.push(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
   }
   return disposables;

@@ -161,6 +161,8 @@ cmd.exe /c 'start "" "vscode://n2ns.planswap/switch?account=default&distro=Ubunt
 2. 要添加另一个账号，点击 **+**，再点击 **打开 agy**。在 agy 中执行 `/logout`，再执行 `/login` 并登录另一个 Google 账号。PlanSwap 会保存它，之前的账号仍保留在列表中。
 3. 要切换，点击卡片上的切换按钮、双击卡片，或在命令面板中运行 **切换 Antigravity 账号**（位于 **Antigravity 账号** 下）。切换不需要确认。此后启动的 agy 会话使用该账号；已在运行的会话在重启前仍使用原账号。
 
+如果登录信息中没有套餐名称，PlanSwap 会在刷新用量后通过隐藏的 agy 会话查询。每张卡片保留上次确认的套餐，其他账号需切换过去才能首次查询。
+
 当前账号的卡片显示 agy `/usage` 给出的每个模型组的用量额度（5小时和7天），可用刷新按钮或 **刷新 Antigravity 用量额度** 刷新。其他卡片保留上次的数值并显示查询时间。只有当前账号的卡片有终端按钮，且不能移除；移除其他卡片只会删除 PlanSwap 保存的登录副本。
 
 **工具** 中，**规则** 会列出已存在的 agy 全局规则文件（`~/.gemini/GEMINI.md`、`~/.gemini/AGENTS.md`、`~/.gemini/config/` 下的同名两个文件，以及 `~/.gemini/config/rules/` 中的 `.md` 文件），打开你选中的那个；一个都没有时，会询问是否创建 `~/.gemini/GEMINI.md`。**agy 设置** 打开 `~/.gemini/antigravity-cli/settings.json`（不存在时询问是否创建），**更新 CLI** 在终端中运行 `agy update`。
