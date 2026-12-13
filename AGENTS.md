@@ -2,7 +2,7 @@
 
 ## Platform and language rules
 
-- Never read across into `/mnt/c` or the Windows profile from WSL. Never signal the editor process on Windows or macOS.
+- Never signal the editor process on Windows or macOS.
 - On macOS, leave `CLAUDE_CONFIG_DIR` unset for the default Claude account and always use the same resolved path for each other account.
 - All repository docs, code comments and test names are written in English. User-visible strings use the i18n tables.
 - Keep Claude, Codex and agy behavior independent when changing shared modules. Keep login identities separate between accounts, including shared accounts.
