@@ -171,7 +171,7 @@ If PlanSwap cannot tell which Google account agy is signed in to, the tab shows 
 
 ## Use an API card
 
-An API card lets the official Codex extension and CLI use another AI service instead of a ChatGPT sign-in: DeepSeek, OpenRouter, Z.ai, Kimi, xAI, Ollama or LM Studio on this machine, or any custom endpoint that serves the OpenAI Responses API, such as a LiteLLM gateway. Codex accepts only the Responses API, so services that offer only Chat Completions cannot be used.
+An API card lets the official Codex extension and CLI use another AI service instead of a ChatGPT sign-in: DeepSeek, OpenRouter, Z.ai, Kimi, xAI, Ollama or LM Studio on this machine, or any custom endpoint that serves the OpenAI Responses API. Codex accepts only the Responses API, so services that offer only Chat Completions cannot be used.
 
 In the Codex add form, choose **API service**, enter a new account name and choose linked or independent. Everything happens in the sidebar:
 
@@ -192,7 +192,7 @@ Same-editor windows in one WSL distribution share the Codex selection; these car
 
 ## Use a Claude API card
 
-A Claude API card lets the official Claude Code extension and CLI use another AI service instead of a Claude sign-in: DeepSeek, Kimi, OpenRouter, Z.ai, Ollama on this machine, or any custom endpoint that serves the Anthropic Messages API, such as a LiteLLM gateway. The service must offer an Anthropic-compatible endpoint; one that offers only the OpenAI API cannot be used directly.
+A Claude API card lets the official Claude Code extension and CLI use another AI service instead of a Claude sign-in: DeepSeek, Kimi, OpenRouter, Z.ai, Ollama on this machine, or any custom endpoint that serves the Anthropic Messages API. The service must offer an Anthropic-compatible endpoint; one that offers only the OpenAI API cannot be used directly.
 
 In the Claude add form, choose **API service**, enter a new account name and choose linked or independent. Everything happens in the sidebar:
 

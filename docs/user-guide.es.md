@@ -171,7 +171,7 @@ Si PlanSwap no puede saber con qué cuenta de Google tiene la sesión iniciada a
 
 ## Usar una tarjeta API
 
-Una tarjeta API permite que la extensión oficial de Codex y la CLI usen otro servicio de IA en lugar de un inicio de sesión de ChatGPT: DeepSeek, OpenRouter, Z.ai, Kimi, xAI, Ollama o LM Studio en este equipo, o cualquier endpoint personalizado que ofrezca la API Responses de OpenAI, como una pasarela LiteLLM. Codex solo admite la API Responses, por lo que no se pueden usar servicios que solo ofrecen Chat Completions.
+Una tarjeta API permite que la extensión oficial de Codex y la CLI usen otro servicio de IA en lugar de un inicio de sesión de ChatGPT: DeepSeek, OpenRouter, Z.ai, Kimi, xAI, Ollama o LM Studio en este equipo, o cualquier endpoint personalizado que ofrezca la API Responses de OpenAI. Codex solo admite la API Responses, por lo que no se pueden usar servicios que solo ofrecen Chat Completions.
 
 En el formulario de Codex, elige **Servicio de API**, introduce un nombre nuevo y elige el modo vinculado o independiente. Todo se hace en la barra lateral:
 
@@ -192,7 +192,7 @@ Las ventanas del mismo editor en una distribución WSL comparten la selección d
 
 ## Usar una tarjeta API de Claude
 
-Una tarjeta API de Claude permite que la extensión oficial de Claude Code y la CLI usen otro servicio de IA en lugar de un inicio de sesión de Claude: DeepSeek, Kimi, OpenRouter, Z.ai, Ollama en este equipo, o cualquier endpoint personalizado que ofrezca la API Messages de Anthropic, como una pasarela LiteLLM. El servicio debe ofrecer un endpoint compatible con Anthropic; uno que solo ofrece la API de OpenAI no se puede usar directamente.
+Una tarjeta API de Claude permite que la extensión oficial de Claude Code y la CLI usen otro servicio de IA en lugar de un inicio de sesión de Claude: DeepSeek, Kimi, OpenRouter, Z.ai, Ollama en este equipo, o cualquier endpoint personalizado que ofrezca la API Messages de Anthropic. El servicio debe ofrecer un endpoint compatible con Anthropic; uno que solo ofrece la API de OpenAI no se puede usar directamente.
 
 En el formulario de Claude, elige **Servicio de API**, introduce un nombre nuevo y elige el modo vinculado o independiente. Todo se hace en la barra lateral:
 

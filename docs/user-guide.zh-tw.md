@@ -171,7 +171,7 @@ cmd.exe /c 'start "" "vscode://n2ns.planswap/switch?account=default&distro=Ubunt
 
 ## 使用 API 卡片
 
-API 卡片讓官方 Codex 擴充功能和 CLI 改用其他 AI 服務，而不是 ChatGPT 登入：DeepSeek、OpenRouter、Z.ai、Kimi、xAI、本機上的 Ollama 或 LM Studio，或任何提供 OpenAI Responses API 的自訂位址，例如 LiteLLM 閘道。Codex 只支援 Responses API，只提供 Chat Completions 的服務無法使用。
+API 卡片讓官方 Codex 擴充功能和 CLI 改用其他 AI 服務，而不是 ChatGPT 登入：DeepSeek、OpenRouter、Z.ai、Kimi、xAI、本機上的 Ollama 或 LM Studio，或任何提供 OpenAI Responses API 的自訂位址。Codex 只支援 Responses API，只提供 Chat Completions 的服務無法使用。
 
 在 Codex 新增表單中選擇 **API 服務**，輸入新帳號名稱並選擇連結或獨立模式。所有操作都在側邊欄完成：
 
@@ -192,7 +192,7 @@ Key 以明文儲存在該卡片自己的 `config.toml`，不會儲存到側邊�
 
 ## 使用 Claude API 卡片
 
-Claude API 卡片讓官方 Claude Code 擴充功能和 CLI 改用其他 AI 服務，而不是 Claude 登入：DeepSeek、Kimi、OpenRouter、Z.ai、本機上的 Ollama，或任何提供 Anthropic Messages API 的自訂位址，例如 LiteLLM 閘道。該服務必須提供相容 Anthropic 的端點；只提供 OpenAI API 的服務無法直接使用。
+Claude API 卡片讓官方 Claude Code 擴充功能和 CLI 改用其他 AI 服務，而不是 Claude 登入：DeepSeek、Kimi、OpenRouter、Z.ai、本機上的 Ollama，或任何提供 Anthropic Messages API 的自訂位址。該服務必須提供相容 Anthropic 的端點；只提供 OpenAI API 的服務無法直接使用。
 
 在 Claude 新增表單中選擇 **API 服務**，輸入新帳號名稱並選擇連結或獨立模式。所有操作都在側邊欄完成：
 

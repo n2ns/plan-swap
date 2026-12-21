@@ -171,7 +171,7 @@ agy がどの Google アカウントでサインインしているか PlanSwap �
 
 ## API カードを使う
 
-API カードを使うと、公式の Codex 拡張機能と CLI が ChatGPT へのサインインの代わりに別の AI サービスを使います。DeepSeek、OpenRouter、Z.ai、Kimi、xAI、このマシンの Ollama や LM Studio、または LiteLLM ゲートウェイなど OpenAI Responses API を提供する任意のカスタムエンドポイントです。Codex は Responses API のみに対応しているため、Chat Completions しか提供しないサービスは使えません。
+API カードを使うと、公式の Codex 拡張機能と CLI が ChatGPT へのサインインの代わりに別の AI サービスを使います。DeepSeek、OpenRouter、Z.ai、Kimi、xAI、このマシンの Ollama や LM Studio、または OpenAI Responses API を提供する任意のカスタムエンドポイントです。Codex は Responses API のみに対応しているため、Chat Completions しか提供しないサービスは使えません。
 
 Codex の追加フォームで **API サービス** を選び、新しいアカウント名とリンク／独立モードを指定します。すべてサイドバーで操作します:
 
@@ -192,7 +192,7 @@ Codex の追加フォームで **API サービス** を選び、新しいアカ�
 
 ## Claude API カードを使う
 
-Claude API カードを使うと、公式の Claude Code 拡張機能と CLI が Claude へのサインインの代わりに別の AI サービスを使います。DeepSeek、Kimi、OpenRouter、Z.ai、このマシンの Ollama、または LiteLLM ゲートウェイなど Anthropic Messages API を提供する任意のカスタムエンドポイントです。サービスは Anthropic 互換のエンドポイントを提供している必要があり、OpenAI API しか提供しないサービスはそのままでは使えません。
+Claude API カードを使うと、公式の Claude Code 拡張機能と CLI が Claude へのサインインの代わりに別の AI サービスを使います。DeepSeek、Kimi、OpenRouter、Z.ai、このマシンの Ollama、または Anthropic Messages API を提供する任意のカスタムエンドポイントです。サービスは Anthropic 互換のエンドポイントを提供している必要があり、OpenAI API しか提供しないサービスはそのままでは使えません。
 
 Claude の追加フォームで **API サービス** を選び、新しいアカウント名とリンク／独立モードを指定します。すべてサイドバーで操作します:
 

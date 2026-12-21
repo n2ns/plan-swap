@@ -171,7 +171,7 @@ agy가 어떤 Google 계정으로 로그인되어 있는지 PlanSwap이 알 수 
 
 ## API 카드 사용
 
-API 카드를 사용하면 공식 Codex 확장과 CLI가 ChatGPT 로그인 대신 다른 AI 서비스를 사용합니다. DeepSeek, OpenRouter, Z.ai, Kimi, xAI, 이 컴퓨터의 Ollama나 LM Studio, 또는 LiteLLM 게이트웨이처럼 OpenAI Responses API를 제공하는 모든 사용자 지정 엔드포인트를 쓸 수 있습니다. Codex는 Responses API만 지원하므로 Chat Completions만 제공하는 서비스는 사용할 수 없습니다.
+API 카드를 사용하면 공식 Codex 확장과 CLI가 ChatGPT 로그인 대신 다른 AI 서비스를 사용합니다. DeepSeek, OpenRouter, Z.ai, Kimi, xAI, 이 컴퓨터의 Ollama나 LM Studio, 또는 OpenAI Responses API를 제공하는 모든 사용자 지정 엔드포인트를 쓸 수 있습니다. Codex는 Responses API만 지원하므로 Chat Completions만 제공하는 서비스는 사용할 수 없습니다.
 
 Codex 추가 양식에서 **API 서비스**를 선택하고 새 계정 이름과 연결 또는 독립 모드를 지정합니다. 모든 작업은 사이드바에서 합니다.
 
@@ -192,7 +192,7 @@ Codex 추가 양식에서 **API 서비스**를 선택하고 새 계정 이름과
 
 ## Claude API 카드 사용
 
-Claude API 카드를 사용하면 공식 Claude Code 확장과 CLI가 Claude 로그인 대신 다른 AI 서비스를 사용합니다. DeepSeek, Kimi, OpenRouter, Z.ai, 이 컴퓨터의 Ollama, 또는 LiteLLM 게이트웨이처럼 Anthropic Messages API를 제공하는 모든 사용자 지정 엔드포인트를 쓸 수 있습니다. 서비스는 Anthropic 호환 엔드포인트를 제공해야 하며, OpenAI API만 제공하는 서비스는 바로 사용할 수 없습니다.
+Claude API 카드를 사용하면 공식 Claude Code 확장과 CLI가 Claude 로그인 대신 다른 AI 서비스를 사용합니다. DeepSeek, Kimi, OpenRouter, Z.ai, 이 컴퓨터의 Ollama, 또는 Anthropic Messages API를 제공하는 모든 사용자 지정 엔드포인트를 쓸 수 있습니다. 서비스는 Anthropic 호환 엔드포인트를 제공해야 하며, OpenAI API만 제공하는 서비스는 바로 사용할 수 없습니다.
 
 Claude 추가 양식에서 **API 서비스**를 선택하고 새 계정 이름과 연결 또는 독립 모드를 지정합니다. 모든 작업은 사이드바에서 합니다.
 

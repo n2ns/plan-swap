@@ -109,7 +109,6 @@ Documentation review, GitHub issues and community tools on 2026-10-27, for runni
 
 - **[claude-code-router](https://github.com/musistudio/claude-code-router)** (about 38k stars): a local gateway, by default on `127.0.0.1:3456`, that converts OpenAI, Gemini and other formats to the Anthropic format, with routing and fallback. Suited to services that offer only the OpenAI format.
 - **[CC Switch](https://github.com/farion1231/cc-switch)**: a desktop app that switches providers by rewriting `~/.claude/settings.json`, and also supports Codex. Closest to PlanSwap's approach, but it changes the global file ([guide](https://www.developersdigest.tech/blog/cc-switch-claude-code-codex-guide)).
-- **LiteLLM**: the general gateway the official documentation mentions.
 
 ### Extension sign-in check (source inspection, 2026-10-27)
 
