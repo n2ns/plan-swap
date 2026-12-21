@@ -153,4 +153,4 @@ PlanSwap is an independent community project and is not affiliated with, endorse
 
 [Apache License 2.0](LICENSE)
 
-Built by [N2NS Lab](https://n2ns.com/), the open-source lab of [datafrog.io](https://datafrog.io/) for practical AI developer tools.
+Built by [N2NS Lab](https://n2ns.com).
