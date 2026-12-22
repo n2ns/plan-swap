@@ -29,7 +29,8 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
-    timeout-minutes: 15
+    # Waiting for a runner counts towards this limit, and macOS runners are sometimes scarce; the test step has its own
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 60 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +38,10 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         # esbuild targets node22 and the editors ship Node 22; 24 is the current LTS
         node: ['22', '24']
+        # One macOS job keeps the queue short; Node 22 is the editors' version
+        exclude:
+          - os: macos-latest
+            node: '24'
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
@@ -55,6 +60,7 @@ jobs:
         run: npm run typecheck
 
       - name: Run unit tests
+        timeout-minutes: 10
         shell: bash
         run: |
           set -o pipefail
