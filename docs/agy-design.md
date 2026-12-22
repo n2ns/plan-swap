@@ -53,4 +53,4 @@ The page's Tools section (`src/agy/agyTools.ts`) has three buttons, in the order
 
 ## 8. Platforms and verification
 
-Verified on WSL with agy 1.5.10 (file store, `/usage` format). The macOS Keychain and Windows Credential Manager paths follow the encodings of Facts 4 and 5 and are covered by unit tests with fake processes only; so is the session file on Windows and macOS, whose path was observed on Linux (Fact 14). Switching with two real accounts, and agy's behavior after a switch, are pending user acceptance ([TODO](../TODO.md)).
+Verified on WSL with agy 1.5.10 (file store, `/usage` format). The macOS Keychain and Windows Credential Manager paths follow the encodings of Facts 4 and 5 and are covered by unit tests with fake processes only; the session file's path was observed on Linux and macOS, and is assumed to be the same on Windows (Fact 14). Switching with two real accounts, and agy's behavior after a switch, are pending user acceptance ([TODO](../TODO.md)).
