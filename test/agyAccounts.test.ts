@@ -208,3 +208,68 @@ test('Windows: replacing a saved copy retries while another handle keeps the fil
   }
   assert.equal(accounts.find(accountName('a@example.com'))?.login.refreshToken, 'ra2');
 });
+
+// agy keeps unified and earlier sign-ins apart; a switch between the kinds writes to the place agy is not reading
+describe('switching between unified and earlier sign-ins', () => {
+  class TwoPlaces implements LiveStore {
+    readonly kind = 'keychain' as const;
+    unified = false;
+    failRead = false;
+    places = new Map<boolean, string>();
+    async read(like?: Record<string, unknown>): Promise<string | undefined> {
+      if (this.failRead) {
+        this.failRead = false;
+        throw new AgyError('readFailed');
+      }
+      return this.places.get(like ? like.unified === true : this.unified);
+    }
+    async write(d: Record<string, unknown>): Promise<void> {
+      this.unified = d.unified === true;
+      this.places.set(this.unified, JSON.stringify(d));
+    }
+    async blocked(): Promise<undefined> { return undefined; }
+  }
+  const unifiedDoc = (email: string, refresh: string) => ({ ...doc(email, refresh), unified: true });
+  const refreshOf = (email: string) => accounts.find(accountName(email))?.login.refreshToken;
+  let two: TwoPlaces;
+  // B saved from the earlier place, then A signed in as a unified account
+  beforeEach(async () => {
+    two = new TwoPlaces();
+    accounts = new AgyAccounts(two, agyAccountsRoot(tmp.home));
+    await two.write(doc('b@example.com', 'rb'));
+    await accounts.sync();
+    await two.write(unifiedDoc('a@example.com', 'ra'));
+  });
+
+  test('an account left in the other place is saved before it is replaced', async () => {
+    two.places.set(false, JSON.stringify(doc('c@example.com', 'rc')));
+    assert.equal(await accounts.switchTo(accountName('b@example.com')), 'switched');
+    assert.equal(refreshOf('c@example.com'), 'rc');
+  });
+  test('an older sign-in left in the other place does not replace the saved copy', async () => {
+    two.places.set(false, JSON.stringify(doc('a@example.com', 'ra-old')));
+    assert.equal(await accounts.switchTo(accountName('b@example.com')), 'switched');
+    assert.equal(refreshOf('a@example.com'), 'ra');
+  });
+  test('an unrecognized sign-in in the other place is never overwritten', async () => {
+    const unknown = JSON.stringify(doc(undefined, 'rx'));
+    two.places.set(false, unknown);
+    await assert.rejects(accounts.switchTo(accountName('b@example.com')), code('unrecognized'));
+    assert.equal(two.places.get(false), unknown);
+    assert.equal(two.unified, true);
+  });
+  test('what a sign-out leaves in the other place does not block switching', async () => {
+    two.places.set(false, JSON.stringify({ token: {}, auth_method: 'consumer' }));
+    assert.equal(await accounts.switchTo(accountName('b@example.com')), 'switched');
+  });
+  test('a read-back that fails puts the previous sign-in back', async () => {
+    const write = two.write.bind(two);
+    two.write = async (d) => {
+      await write(d);
+      two.failRead = d.unified !== true;
+    };
+    await assert.rejects(accounts.switchTo(accountName('b@example.com')), code('readFailed'));
+    assert.equal(two.unified, true);
+    assert.equal((await accounts.sync()).current, accountName('a@example.com'));
+  });
+});

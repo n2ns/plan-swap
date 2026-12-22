@@ -1,5 +1,5 @@
 // agy sign-in documents and the per-platform stores, with fake helper processes and a temporary HOME only
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import fsModule from 'node:fs';
@@ -226,6 +226,108 @@ describe('wincredStore (Windows)', () => {
     assert.deepEqual(JSON.parse(Buffer.from(w.calls[0].input!, 'base64').toString('utf8')), doc('r1'));
     assert.ok(!w.calls[0].args.join(' ').includes('r1'), 'the document is not in the arguments');
     await assert.rejects(wincredStore(fakeRun(() => ({ code: 1 })).run).write(doc('r1')), (e: unknown) => e instanceof AgyError && e.code === 'writeFailed');
+  });
+});
+
+// agy 1.5.32 and later keep a unified sign-in ("unified": true) apart from the earlier one; an empty session file tells
+// agy which of the two to read
+describe('unified sign-ins', () => {
+  const unified = (refresh: string) => doc(refresh, { unified: true, id_token_email: `${refresh}@example.com` });
+  const BUS = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' };
+  const NO_ITEM = '(@ao [], @ao [])';
+  let home: string;
+  let cliDir: string;
+  let cliFlag: string;
+  let sharedFlag: string;
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(tmp.home, 'unified-'));
+    cliDir = path.dirname(agyTokenFile(home));
+    cliFlag = path.join(cliDir, 'antigravity-oauth-token-unified-session');
+    sharedFlag = path.join(home, '.gemini', 'antigravity-unified-session');
+    fs.mkdirSync(cliDir, { recursive: true });
+  });
+
+  // A fake Credential Manager / Keychain holding one value per user
+  function vault(platform: 'win32' | 'darwin') {
+    const items = new Map<string, string>();
+    const { run } = fakeRun(({ args, input }) => {
+      if (platform === 'win32') {
+        const call = /\[PlanSwapCred\]::(Read|Write)\('gemini:([^']+)'(?:, '([^']+)')?/.exec(args.at(-1)!)!;
+        if (call[1] === 'Read') return { stdout: items.has(call[2]) ? '=' + Buffer.from(items.get(call[2])!).toString('base64') : '' };
+        assert.equal(call[3], call[2], 'the credential names the same user as its target');
+        items.set(call[2], Buffer.from(input!, 'base64').toString('utf8'));
+        return {};
+      }
+      if (args[0] === '-i') {
+        const line = / -a (\S+) -w "([^"]+)"/.exec(input!)!;
+        items.set(line[1], line[2]);
+        return {};
+      }
+      const value = items.get(args[args.indexOf('-a') + 1]);
+      return value === undefined ? { code: 44 } : { stdout: `${value}\n` };
+    });
+    return { items, store: liveStore(platform, run, home) };
+  }
+
+  for (const platform of ['win32', 'darwin'] as const) {
+    test(`${platform}: the session file selects the item that is read`, async () => {
+      const { items, store } = vault(platform);
+      items.set('antigravity', JSON.stringify(doc('old')));
+      items.set('antigravity-unified', JSON.stringify(unified('new')));
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'old');
+      fs.writeFileSync(sharedFlag, '');
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'new');
+      assert.equal(decodeLogin((await store.read(doc('x')))!)?.refreshToken, 'old', 'the place a document would be written to');
+      // agy does not fall back to the other item
+      items.delete('antigravity-unified');
+      assert.equal(await store.read(), undefined);
+    });
+    test(`${platform}: a switch writes each kind of sign-in to its own item and selects it`, async () => {
+      const { items, store } = vault(platform);
+      await store.write(unified('new'));
+      assert.deepEqual([...items.keys()], ['antigravity-unified']);
+      assert.ok(fs.existsSync(sharedFlag));
+      assert.deepEqual(decodeLogin((await store.read())!)?.doc, unified('new'));
+      await store.write(doc('old'));
+      assert.ok(!fs.existsSync(sharedFlag));
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'old');
+    });
+  }
+
+  test('a failed write leaves the selection alone', async () => {
+    fs.writeFileSync(sharedFlag, '');
+    await assert.rejects(liveStore('win32', fakeRun(() => ({ code: 1 })).run, home).write(doc('old')));
+    assert.ok(fs.existsSync(sharedFlag));
+  });
+
+  const fileModes: Array<[string, NodeJS.ProcessEnv, () => string]> = [
+    ['no session bus', {}, () => cliFlag],
+    ['WSL', { ...BUS, WSL_DISTRO_NAME: 'Ubuntu' }, () => cliFlag],
+    ['SSH', { ...BUS, SSH_CONNECTION: '192.0.2.1 1 192.0.2.2 22' }, () => cliFlag],
+    ['a desktop session', BUS, () => sharedFlag],
+  ];
+  for (const [name, env, flag] of fileModes) {
+    test(`Linux, ${name}: reads and writes the file its session file selects`, async () => {
+      const store = fileStore(agyTokenFile(home), fakeRun(() => ({ stdout: NO_ITEM })).run, env, path.join(home, 'no-run-user'), []);
+      fs.writeFileSync(agyTokenFile(home), JSON.stringify(doc('old')));
+      fs.writeFileSync(agyTokenFile(home) + '-unified', JSON.stringify(unified('new')));
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'old');
+      fs.writeFileSync(flag(), '');
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'new');
+      await store.write(doc('other'));
+      assert.ok(!fs.existsSync(flag()));
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'other');
+      await store.write(unified('back'));
+      assert.deepEqual([cliFlag, sharedFlag].filter((f) => fs.existsSync(f)), [flag()]);
+      assert.equal(decodeLogin((await store.read())!)?.refreshToken, 'back');
+      assertMode(agyTokenFile(home) + '-unified', '600');
+      assertMode(flag(), '600');
+    });
+  }
+
+  test('a desktop session with a unified item in the Secret Service refuses switching', async () => {
+    const { run } = fakeRun(({ args }) => ({ stdout: args.at(-1)!.includes("'antigravity-unified'") ? "([objectpath '/org/freedesktop/secrets/collection/login/7'], @ao [])" : NO_ITEM }));
+    assert.equal(await fileStore(agyTokenFile(home), run, BUS).blocked(), 'linuxKeyring');
   });
 });
 

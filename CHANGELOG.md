@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- agy: accounts signed in with agy's newer unified sign-in (seen in agy 1.5.32 and 1.6.2) are detected, saved and switched on Windows, macOS and Linux / WSL. PlanSwap read only the earlier sign-in, so a newly signed-in account never appeared.
+
 ## [0.7.4] - 2026-12-12
 
 ### Fixed

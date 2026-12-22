@@ -3,8 +3,8 @@
 // The tab exists only while the agy CLI is found (findAgy, checked on activation and whenever the window regains
 // focus). Rows are PlanSwap's saved copies of agy sign-ins (agyAccounts); the current row is the one agy is signed in to
 // now. The live sign-in is read asynchronously (a Keychain or Credential Manager read starts a process) and cached:
-// on activation, on focus, after every action and, on Linux / WSL, when agy's token file changes. Switching is the
-// user's own action: no confirmation, no check of running agy sessions and no automatic switching; the message after
+// on activation, on focus, after every action, when the session file that selects agy's unified sign-in appears or goes
+// and, on Linux / WSL, when agy's token files change. Switching is the user's own action: no confirmation, no check of running agy sessions and no automatic switching; the message after
 // a switch says that only agy sessions started afterwards use the new account.
 //
 // Usage limits come from the official CLI for the signed-in account only (agyUsage), and are kept for an account only
@@ -19,7 +19,7 @@ import { errText, isWindows, tildify } from '../platform';
 import type { AccountView, FromWebview, ToolId } from '../protocol';
 import { accountTerminalShell, hasControlChars, shQuote } from '../terminalShell';
 import { AgyAccounts, type AgyAccount, type LiveState } from './agyAccounts';
-import { AgyError, agyTokenFile, liveStore, type AgyErrorCode, type LiveStore } from './agyLogin';
+import { AgyError, agySessionFile, agyTokenFile, liveStore, type AgyErrorCode, type LiveStore } from './agyLogin';
 import { claimAgySession, readAgyPlan } from './agyPlan';
 import { openAgyRules, openAgySettings, updateAgy } from './agyTools';
 import { findAgy, readAgyUsage, type AgyUsage, type AgyUsageResult } from './agyUsage';
@@ -457,11 +457,13 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     vscode.commands.registerCommand('planswap.agy.refreshUsage', () => (cli ? refreshUsage(true) : undefined)),
     vscode.commands.registerCommand('planswap.agy.signIn', () => (cli ? signIn() : undefined)),
   ];
-  // Linux / WSL: agy's sign-in is a file; a sign-in, sign-out or token renewal there is saved and shown at once
-  if (store.kind === 'file') {
-    const file = agyTokenFile();
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)));
-    const changed = (): void => void syncLive().then(() => refreshIfStale());
+  // A sign-in, sign-out or token renewal is saved and shown at once where it shows in a file: on Linux / WSL agy's
+  // sign-in files and the session file beside them, everywhere the session file that selects the unified sign-in
+  const changed = (): void => void syncLive().then(() => refreshIfStale());
+  const watched: Array<[file: string, pattern: string]> = [[agySessionFile(), path.basename(agySessionFile())]];
+  if (store.kind === 'file') watched.push([agyTokenFile(), `${path.basename(agyTokenFile())}*`]);
+  for (const [file, pattern] of watched) {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), pattern));
     disposables.push(watcher, watcher.onDidCreate(changed), watcher.onDidChange(changed), watcher.onDidDelete(changed));
   }
   return disposables;

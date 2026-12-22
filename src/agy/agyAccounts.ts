@@ -108,8 +108,8 @@ export class AgyAccounts {
   /**
    * Switches agy's sign-in to a saved account: saves the current sign-in first (so its latest tokens are kept), writes
    * the target's copy, reads it back and checks it is the target's sign-in. A sign-in that cannot be recognized is
-   * never overwritten (unrecognized); a store agy would not read is refused (blocked); a read-back that does not match
-   * puts the previous sign-in back and throws verifyFailed. Running agy sessions are neither checked nor stopped.
+   * never overwritten (unrecognized); a store agy would not read is refused (blocked); a write or read-back that fails
+   * or does not match (verifyFailed) puts the previous sign-in back. Running agy sessions are neither checked nor stopped.
    */
   switchTo(name: string): Promise<SwitchResult> {
     return this.exclusive(() => this.switchNow(name));
@@ -124,14 +124,27 @@ export class AgyAccounts {
     if (live.unrecognized) throw new AgyError('unrecognized');
     if (live.current === name) return 'already';
     const previous = live.current !== undefined ? this.find(live.current) : undefined;
-    await this.store.write(target.login.doc);
-    const back = await this.store.read();
-    const written = back === undefined ? undefined : decodeLogin(back);
-    if (!written || !sameLogin(written, target.login) || written.email !== target.email) {
+    await this.keepReplaced(target.login.doc);
+    try {
+      await this.store.write(target.login.doc);
+      const back = await this.store.read();
+      const written = back === undefined ? undefined : decodeLogin(back);
+      if (!written || !sameLogin(written, target.login) || written.email !== target.email) throw new AgyError('verifyFailed');
+    } catch (err) {
       if (previous) await this.store.write(previous.login.doc).catch(() => undefined);
-      throw new AgyError('verifyFailed');
+      throw err;
     }
     return 'switched';
+  }
+
+  // The place doc is written to may hold a sign-in agy is not reading now (LiveStore.read): an account not saved yet is
+  // saved, one that cannot be named is refused. A saved account's copy is kept, since the one found here may be older
+  private async keepReplaced(doc: Record<string, unknown>): Promise<void> {
+    const raw = await this.store.read(doc);
+    const login = raw === undefined ? undefined : decodeLogin(raw);
+    if (!login || this.match(login)) return;
+    if (login.email === undefined) throw new AgyError('unrecognized');
+    this.save(accountName(login.email), login.doc);
   }
 
   /** Deletes PlanSwap's copy of an account (never agy's own sign-in); the account agy is signed in to is refused. */

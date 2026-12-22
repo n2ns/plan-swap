@@ -4,6 +4,11 @@
 // agy keeps a single global sign-in (it has no per-account folder or option): the JSON document
 // {token: {access_token, token_type, refresh_token, expiry, ...}, auth_method, id_token? | id_token_email?, ...}.
 // agy 1.5 writes id_token_email instead of id_token; older documents carry an id_token whose payload has the email.
+// Newer agy (seen in 1.5.32 and 1.6.2) makes a new sign-in a unified one ("unified": true in the document), kept apart from the earlier kind:
+// user "antigravity-unified" instead of "antigravity", and "-unified" appended to the file name. An empty session file
+// tells agy which of the two it reads, without falling back to the other: ~/.gemini/antigravity-unified-session, or,
+// where agy never uses the keyring (Linux without a session bus, WSL, SSH), antigravity-oauth-token-unified-session next
+// to the token file. PlanSwap reads the selected one, and writes a document to its own kind's place and selects it.
 // Where agy keeps it (go-keyring, service "gemini", user "antigravity"; the file is agy's fallback):
 // - Linux / WSL: the file ~/.gemini/antigravity-cli/antigravity-oauth-token (mode 600). When the Secret Service holds
 //   an item of that service and user, agy reads it instead, which PlanSwap cannot write: switching is refused then, also
@@ -24,6 +29,7 @@ import { isPlainObject } from '../platform';
 
 export const KEYRING_SERVICE = 'gemini';
 export const KEYRING_USER = 'antigravity';
+export const KEYRING_UNIFIED_USER = 'antigravity-unified';
 const GO_KEYRING_PREFIX = 'go-keyring-base64:';
 // Windows Credential Manager limit of one credential's blob, which go-keyring enforces too
 export const WINCRED_BLOB_LIMIT = 2560;
@@ -35,6 +41,32 @@ const RUN_TIMEOUT_MS = 15_000;
 /** The sign-in file agy uses on Linux / WSL (and as a fallback elsewhere). */
 export function agyTokenFile(home: string = os.homedir()): string {
   return path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+}
+
+/** The session file that selects the unified sign-in where agy uses the system keyring. */
+export function agySessionFile(home: string = os.homedir()): string {
+  return path.join(home, '.gemini', 'antigravity-unified-session');
+}
+
+const isUnified = (doc: Record<string, unknown>): boolean => doc.unified === true;
+
+const keyringUser = (unified: boolean): string => (unified ? KEYRING_UNIFIED_USER : KEYRING_USER);
+
+// Whether LiveStore.read(like) reads the unified place: the document's own, or the one the session file selects
+const readsUnified = (sessionFile: string, like?: Record<string, unknown>): boolean => (like ? isUnified(like) : fs.existsSync(sessionFile));
+
+// Makes agy read the unified or the earlier sign-in from now on; called after that sign-in is written
+function selectUnified(sessionFile: string, unified: boolean): void {
+  try {
+    if (!unified) {
+      fs.rmSync(sessionFile, { force: true });
+    } else if (!fs.existsSync(sessionFile)) {
+      fs.mkdirSync(path.dirname(sessionFile), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(sessionFile, '', { mode: 0o600 });
+    }
+  } catch (err) {
+    throw new AgyError('writeFailed', (err as Error).message);
+  }
 }
 
 /** Why an agy sign-in operation failed; the command layer turns the code into a localized message. */
@@ -131,10 +163,11 @@ export const defaultRun: Run = (file, args, input) => new Promise((resolve) => {
   child.stdin.end(input ?? '');
 });
 
-/** The place agy reads its sign-in from on this platform. read: the raw value, undefined when there is none. */
+/** The place agy reads its sign-in from on this platform. */
 export interface LiveStore {
   readonly kind: 'file' | 'keychain' | 'wincred';
-  read(): Promise<string | undefined>;
+  /** The raw sign-in agy reads now, or, given a document, what writing it would replace; undefined when there is none. */
+  read(like?: Record<string, unknown>): Promise<string | undefined>;
   /** Replaces the sign-in with this document, encoded the way agy writes it on this platform. */
   write(doc: Record<string, unknown>): Promise<void>;
   /** Why switching cannot work here (agy would keep reading another store), or undefined. */
@@ -188,32 +221,37 @@ function secretsActivatable(env: NodeJS.ProcessEnv, fixedDataDirs: readonly stri
 export function fileStore(
   file: string = agyTokenFile(), run: Run = defaultRun, env: NodeJS.ProcessEnv = process.env, runUser = RUN_USER, fixedDataDirs: readonly string[] = FIXED_DATA_DIRS,
 ): LiveStore {
+  const unifiedFile = `${file}-unified`;
+  const sessionFile = (): string => (bypassesKeyring(env, runUser)
+    ? `${unifiedFile}-session` : path.join(path.dirname(path.dirname(file)), 'antigravity-unified-session'));
   return {
     kind: 'file',
-    async read() {
+    async read(like) {
       try {
-        return fs.readFileSync(file, 'utf8');
+        return fs.readFileSync(readsUnified(sessionFile(), like) ? unifiedFile : file, 'utf8');
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
         throw new AgyError('readFailed', (err as Error).message);
       }
     },
     async write(doc) {
-      const dir = path.dirname(file);
+      const target = isUnified(doc) ? unifiedFile : file;
+      const dir = path.dirname(target);
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-        const tmp = path.join(dir, `.${path.basename(file)}.planswap-${process.pid}-${Date.now()}`);
+        const tmp = path.join(dir, `.${path.basename(target)}.planswap-${process.pid}-${Date.now()}`);
         fs.writeFileSync(tmp, JSON.stringify(doc), { mode: 0o600, flag: 'wx' });
         try {
-          fs.renameSync(tmp, file);
+          fs.renameSync(tmp, target);
         } catch (err) {
           fs.rmSync(tmp, { force: true });
           throw err;
         }
-        fs.chmodSync(file, 0o600);
+        fs.chmodSync(target, 0o600);
       } catch (err) {
         throw new AgyError('writeFailed', (err as Error).message);
       }
+      selectUnified(sessionFile(), isUnified(doc));
     },
     blocked: async () => {
       const keyring = await secretServiceState(run, env, runUser, fixedDataDirs);
@@ -222,9 +260,15 @@ export function fileStore(
   };
 }
 
+// Whether agy on Linux goes straight to its files, whatever the Secret Service holds
+function bypassesKeyring(env: NodeJS.ProcessEnv, runUser: string): boolean {
+  return Boolean(env.WSL_DISTRO_NAME || env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY) || !sessionBus(env, runUser);
+}
+
 /**
  * Where agy's go-keyring would find its sign-in on Linux: 'item' when the Secret Service holds an item of agy's service
- * and user (SearchItems over D-Bus with gdbus; only object paths come back, never a secret), 'none' when it holds none,
+ * and user, or of its unified user where agy uses the keyring (SearchItems over D-Bus with gdbus; only object paths come
+ * back, never a secret), 'none' when it holds none,
  * when no Secret Service runs on the bus, or when there is no session bus and none with a Secret Service could be
  * started (agy then uses its file), and 'unknown' when a session bus exists but the lookup failed (no gdbus, a timeout, another D-Bus
  * error; go-keyring talks to D-Bus itself, so agy may still read the keyring) or when there is no session bus but
@@ -238,13 +282,14 @@ export async function secretServiceState(
   // Without a bus go-keyring's library starts one with dbus-launch (on PATH); when that bus could activate the Secret
   // Service, agy may read the keyring there, which cannot be ruled out without starting a bus (PlanSwap never does)
   if (!bus) return onPath('dbus-launch', env) && secretsActivatable(env, fixedDataDirs) ? 'unknown' : 'none';
-  const r = await run('gdbus', ['call', ...bus, '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets',
-    '--method', 'org.freedesktop.Secret.Service.SearchItems', `{'service': '${KEYRING_SERVICE}', 'username': '${KEYRING_USER}'}`]);
-  if (r.code === 0) {
+  for (const user of bypassesKeyring(env, runUser) ? [KEYRING_USER] : [KEYRING_USER, KEYRING_UNIFIED_USER]) {
+    const r = await run('gdbus', ['call', ...bus, '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets',
+      '--method', 'org.freedesktop.Secret.Service.SearchItems', `{'service': '${KEYRING_SERVICE}', 'username': '${user}'}`]);
+    if (r.code !== 0) return /org\.freedesktop\.DBus\.Error\.ServiceUnknown/.test(r.stderr) ? 'none' : 'unknown';
     // Output: ([unlocked paths], [locked paths]); an empty pair prints as (@ao [], @ao [])
-    return /objectpath|\/org\/freedesktop\/secrets\/collection\//.test(r.stdout) ? 'item' : 'none';
+    if (/objectpath|\/org\/freedesktop\/secrets\/collection\//.test(r.stdout)) return 'item';
   }
-  return /org\.freedesktop\.DBus\.Error\.ServiceUnknown/.test(r.stderr) ? 'none' : 'unknown';
+  return 'none';
 }
 
 // The gdbus arguments that reach the session bus go-keyring's godbus would connect to (Fact 3), undefined when there
@@ -267,25 +312,27 @@ function sessionBus(env: NodeJS.ProcessEnv, runUser: string): string[] | undefin
 }
 
 /** macOS: the login Keychain item through /usr/bin/security; the value goes in on stdin (security -i). */
-export function keychainStore(run: Run = defaultRun): LiveStore {
+export function keychainStore(run: Run = defaultRun, sessionFile: string = agySessionFile()): LiveStore {
   return {
     kind: 'keychain',
-    async read() {
-      const r = await run(SECURITY, ['find-generic-password', '-s', KEYRING_SERVICE, '-a', KEYRING_USER, '-w']);
+    async read(like) {
+      const r = await run(SECURITY, ['find-generic-password', '-s', KEYRING_SERVICE, '-a', keyringUser(readsUnified(sessionFile, like)), '-w']);
       if (r.code === SECURITY_NOT_FOUND) return undefined;
       if (r.code !== 0) throw new AgyError('readFailed', `security exit ${r.code}`);
       const value = r.stdout.replace(/[\r\n]+$/, '');
       return value || undefined;
     },
     async write(doc) {
+      const user = keyringUser(isUnified(doc));
       const value = GO_KEYRING_PREFIX + Buffer.from(JSON.stringify(doc), 'utf8').toString('base64');
       // -U updates in place and keeps the item's access list; the base64 value needs no quoting beyond the quotes
-      const line = `add-generic-password -U -s ${KEYRING_SERVICE} -a ${KEYRING_USER} -w "${value}"\n`;
+      const line = `add-generic-password -U -s ${KEYRING_SERVICE} -a ${user} -w "${value}"\n`;
       // security -i reads lines of at most 4096 bytes
       if (line.length > 4000) throw new AgyError('tooLarge');
       const r = await run(SECURITY, ['-i'], line);
       // security -i may exit 0 after an error and only report it on stderr
       if (r.code !== 0 || r.stderr.trim()) throw new AgyError('writeFailed', `security exit ${r.code}`);
+      selectUnified(sessionFile, isUnified(doc));
     },
     blocked: async () => undefined,
   };
@@ -336,10 +383,9 @@ public static class PlanSwapCred {
 '@
 $ErrorActionPreference = 'Stop'
 `;
-const WINCRED_TARGET = `${KEYRING_SERVICE}:${KEYRING_USER}`;
-const WINCRED_READ = `${WINCRED_TYPE}[Console]::Out.Write([PlanSwapCred]::Read('${WINCRED_TARGET}'))`;
-const WINCRED_WRITE = `${WINCRED_TYPE}$b = [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())
-[PlanSwapCred]::Write('${WINCRED_TARGET}', '${KEYRING_USER}', $b)`;
+const wincredRead = (user: string): string => `${WINCRED_TYPE}[Console]::Out.Write([PlanSwapCred]::Read('${KEYRING_SERVICE}:${user}'))`;
+const wincredWrite = (user: string): string => `${WINCRED_TYPE}$b = [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())
+[PlanSwapCred]::Write('${KEYRING_SERVICE}:${user}', '${user}', $b)`;
 const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command'];
 
 /**
@@ -360,11 +406,11 @@ export function encodeWincred(doc: Record<string, unknown>): string {
 }
 
 /** Windows: the Credential Manager generic credential through PowerShell. */
-export function wincredStore(run: Run = defaultRun): LiveStore {
+export function wincredStore(run: Run = defaultRun, sessionFile: string = agySessionFile()): LiveStore {
   return {
     kind: 'wincred',
-    async read() {
-      const r = await run('powershell.exe', [...POWERSHELL_ARGS, WINCRED_READ]);
+    async read(like) {
+      const r = await run('powershell.exe', [...POWERSHELL_ARGS, wincredRead(keyringUser(readsUnified(sessionFile, like)))]);
       if (r.code !== 0) throw new AgyError('readFailed', `powershell exit ${r.code}`);
       const out = r.stdout.trim();
       if (!out.startsWith('=')) return undefined;
@@ -373,8 +419,9 @@ export function wincredStore(run: Run = defaultRun): LiveStore {
     },
     async write(doc) {
       const blob = Buffer.from(encodeWincred(doc), 'utf8').toString('base64');
-      const r = await run('powershell.exe', [...POWERSHELL_ARGS, WINCRED_WRITE], blob);
+      const r = await run('powershell.exe', [...POWERSHELL_ARGS, wincredWrite(keyringUser(isUnified(doc)))], blob);
       if (r.code !== 0) throw new AgyError('writeFailed', `powershell exit ${r.code}`);
+      selectUnified(sessionFile, isUnified(doc));
     },
     blocked: async () => undefined,
   };
@@ -382,7 +429,7 @@ export function wincredStore(run: Run = defaultRun): LiveStore {
 
 /** The store agy reads on this platform. */
 export function liveStore(platform: NodeJS.Platform = process.platform, run: Run = defaultRun, home: string = os.homedir()): LiveStore {
-  if (platform === 'darwin') return keychainStore(run);
-  if (platform === 'win32') return wincredStore(run);
+  if (platform === 'darwin') return keychainStore(run, agySessionFile(home));
+  if (platform === 'win32') return wincredStore(run, agySessionFile(home));
   return fileStore(agyTokenFile(home), run);
 }
