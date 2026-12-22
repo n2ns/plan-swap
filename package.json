@@ -6,6 +6,7 @@
   "publisher": "n2ns",
   "private": true,
   "license": "Apache-2.0",
+  "author": "N2NS Lab (https://n2ns.com)",
   "icon": "resources/icon.png",
   "repository": {
     "type": "git",
