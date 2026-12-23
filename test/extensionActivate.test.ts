@@ -80,6 +80,12 @@ test('a manual refresh of a current account confirmed unavailable still queries 
   assert.deepEqual(calls.map((c) => c.probe), [false, true, false], 'the manual refresh queries usage; no automatic probe follows the denial');
 });
 
+test('the sidebar page is kept while it is hidden, so showing it again waits for nothing', POSIX_ONLY, async (ctx) => {
+  const registered = ctx.mock.method(window, 'registerWebviewViewProvider', () => ({ dispose() {} }));
+  await activateExtension();
+  assert.deepEqual(registered.mock.calls.map((c) => (c.arguments as unknown[])[2]), [{ webviewOptions: { retainContextWhenHidden: true } }]);
+});
+
 test('refresh-all joins its skipped-accounts sentence with the locale separator', POSIX_ONLY, async (ctx) => {
   setConfig('planswap', 'language', 'zh-cn');
   writeIdentity(path.join(tmp.home, '.claude.json'), 'current');

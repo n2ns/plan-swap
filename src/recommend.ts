@@ -96,6 +96,11 @@ export class RecommendDismissals {
     private readonly key: 'claude.recommendDismissed' | 'codex.recommendDismissed',
   ) {}
 
+  /** Whether a closed card is remembered */
+  get active(): boolean {
+    return this.read() !== undefined;
+  }
+
   hides(current: string, recommended: string): boolean {
     const d = this.read();
     return d !== undefined && d.current === current && d.recommended === recommended;

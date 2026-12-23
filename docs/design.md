@@ -82,6 +82,7 @@ Everything PlanSwap persists, for both vendors:
 The sidebar is a `WebviewView` (one view, `planswap.accounts`, holding a Claude and a Codex tab, plus the agy tab while the agy CLI is found ([agy design 7](agy-design.md#7-user-interface)), rendered by one `AccountsPanel`) built with @vscode-elements/elements and the @vscode/codicons icon font, chosen over a native TreeView for cards, inline forms and per-row actions. Rendered layout, texts and interactions are owned by [Features §2](features.md#2-sidebar); this section keeps the rationale:
 
 - The view title bar has two buttons, settings and refresh (refreshes every page); adding accounts happens inside the panel.
+- The page is kept while the view is hidden (`retainContextWhenHidden`). A recreated page has nothing to show until the extension host answers, and that host is shared: with it blocked for 1.5 seconds, a reopened sidebar showed its accounts after about 1.45 seconds, a kept one after about 0.07 (VS Code 1.150 on an M1 Pro, synthetic accounts, 2026-12-24). The price is the memory of the hidden page. A restarted extension host still recreates it. Since the page outlives hiding, the host posts `hidden`, on which it masks API key fields and removes a shown saved key.
 - The current tab is remembered by the host (`panel.activeTab`) and in the Webview state; the frontend adopts the host's tab only when it has no local record.
 - The reload banner state (`switchedTo`) is kept in memory on the extension side, so it disappears naturally after a reload.
 - The current account is pinned first and emphasized with restraint: only its card carries the plan color (outline and left bar); plan tags are a neutral outline on every card, so the accents do not pile up and tier colors do not compete for attention in the list.
@@ -270,7 +271,7 @@ A Claude API card is a named Claude account whose Claude Code uses another servi
 
 ## 7. Refresh triggers
 
-Listed in [Features §8](features.md#8-refresh-triggers). Each shown account directory has a watcher on its info file (`claudeJsonPath(dir, isExplicitConfigDir(dir))`), which also re-checks duplicate identities (6.8); usage scheduling is in 6.9.
+Listed in [Features §8](features.md#8-refresh-triggers). Each shown account directory has a watcher on its info file (`claudeJsonPath(dir, isExplicitConfigDir(dir))`), which also re-checks duplicate identities (6.8); usage scheduling is in 6.9. Claude Code rewrites these files often, and each refresh reads every account synchronously, so file events within 500 ms of the first share one refresh, and a hidden sidebar builds no state (only a closed recommendation card is still released on recovery).
 
 Account info files are read again by each consumer; there is no read cache. The [synthetic account-read baseline](research/account-read-performance.md) did not justify one, since the real distribution of account counts, file sizes and refresh frequency is unknown. Before optimizing, collect non-sensitive scale and timing evidence and define a supported target; a cache would also need explicit invalidation and before/after measurements under the same conditions.
 

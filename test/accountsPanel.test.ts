@@ -12,7 +12,7 @@ import { readAccountInfo } from '../src/paths';
 import type { AccountView, FromWebview, ToWebview } from '../src/protocol';
 import { makeTempHome, MemoryMemento } from './helpers';
 import { intlLocale, setLocale, t } from '../src/i18n';
-import { resetConfig, setConfig, setConfigDefault, updates } from './stubs/vscode';
+import { resetConfig, setConfig, setConfigDefault, updates, workspace } from './stubs/vscode';
 
 function harness(claude?: PanelSource, memento = new MemoryMemento()) {
   const messages: ToWebview[] = [];
@@ -71,7 +71,7 @@ test('each tab carries the new-folder prefix in the platform spelling', () => {
   } finally { h.panel.dispose(); }
 });
 
-test('add account waits for the replacement document after hiding the panel', async () => {
+test('add account reaches the page kept while the panel was hidden, which sends no second ready', async () => {
   const h = harness();
   try {
     h.receive({ type: 'ready' });
@@ -79,16 +79,102 @@ test('add account waits for the replacement document after hiding the panel', as
     h.visible(true);
     h.messages.length = 0;
     await h.panel.focusAdd('codex');
+    assert.deepEqual(h.messages, [{ type: 'focusAdd', mode: 'codex' }]);
+  } finally { h.panel.dispose(); }
+});
+
+test('add account waits for the replacement document after the view was disposed', async () => {
+  const h = harness();
+  try {
+    h.receive({ type: 'ready' });
+    h.dispose();
+    h.messages.length = 0;
+    await h.panel.focusAdd('codex');
+    h.panel.resolveWebviewView(h.view as unknown as vscode.WebviewView);
     assert.equal(h.messages.length, 0);
     h.receive({ type: 'ready' });
     assert.deepEqual(h.messages.map((msg) => msg.type), ['state', 'focusAdd']);
-    assert.deepEqual(h.messages[1], { type: 'focusAdd', mode: 'codex' });
     h.messages.length = 0;
     h.receive({ type: 'ready' });
-    assert.deepEqual(h.messages.map((msg) => msg.type), ['state']);
-    await h.panel.focusAdd('claude');
-    assert.deepEqual(h.messages.at(-1), { type: 'focusAdd', mode: 'claude' });
+    assert.deepEqual(h.messages.map((msg) => msg.type), ['state'], 'the request is delivered once');
   } finally { h.panel.dispose(); }
+});
+
+test('a hidden panel reads no rows and sends no state, still reports changes, and catches up when shown', () => {
+  let reads = 0;
+  const h = harness({ accounts: () => { reads++; return []; }, enabled: () => true, pendingDir: () => undefined, watchTargets: () => [] });
+  let changes = 0;
+  h.panel.onDidChange(() => { changes++; });
+  try {
+    h.receive({ type: 'ready' });
+    h.messages.length = 0;
+    h.visible(false);
+    assert.deepEqual(h.messages, [{ type: 'hidden' }], 'the page is told to drop a shown API key');
+    h.messages.length = 0;
+    reads = 0;
+    changes = 0;
+    h.panel.refresh();
+    assert.equal(reads, 0);
+    assert.equal(h.messages.length, 0);
+    assert.equal(changes, 1, 'the status bar still follows');
+    h.visible(true);
+    assert.ok(reads > 0);
+    assert.deepEqual(h.messages.map((msg) => msg.type), ['state']);
+  } finally { h.panel.dispose(); }
+});
+
+test('a burst of file events becomes one refresh', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const listeners: Array<() => void> = [];
+  const on = (listener: () => void) => { listeners.push(listener); return { dispose() {} }; };
+  ctx.mock.method(workspace, 'createFileSystemWatcher', () => ({ onDidCreate: on, onDidChange: on, onDidDelete: on, dispose() {} }));
+  const h = harness({ accounts: () => [], enabled: () => true, pendingDir: () => undefined, watchTargets: () => ['/h/.claude.json'] });
+  let changes = 0;
+  h.panel.onDidChange(() => { changes++; });
+  try {
+    h.receive({ type: 'ready' });
+    h.messages.length = 0;
+    changes = 0;
+    for (let i = 0; i < 10; i++) for (const fire of listeners) fire();
+    assert.equal(changes, 0);
+    ctx.mock.timers.tick(500);
+    assert.equal(changes, 1);
+    assert.deepEqual(h.messages.map((msg) => msg.type), ['state']);
+    // A steady stream of events cannot postpone the refresh: the delay counts from the first one
+    listeners[0]();
+    ctx.mock.timers.tick(300);
+    listeners[0]();
+    ctx.mock.timers.tick(200);
+    assert.equal(changes, 2);
+    listeners[0]();
+  } finally { h.panel.dispose(); }
+  ctx.mock.timers.tick(500);
+  assert.equal(changes, 2, 'nothing runs after dispose');
+});
+
+test('a closed recommendation is released when its account recovers while the panel is hidden', async () => {
+  resetConfig();
+  let used = 95;
+  const memento = new MemoryMemento();
+  const rows = (): AccountView[] => [
+    { kind: 'default', name: 'default', label: 'default', dir: '/h/.claude', dirLabel: '~/.claude', loggedIn: true, isCurrent: true, usage: { windows: [{ usedPercent: used, windowMinutes: 300 }], checkedAt: 1 } },
+    { kind: 'named', name: 'work', label: 'work', dir: '/h/.claude-work', dirLabel: '~/.claude-work', loggedIn: true, isCurrent: false, usage: { windows: [{ usedPercent: 10, windowMinutes: 300 }], checkedAt: 1 } },
+  ];
+  const h = harness({ accounts: rows, enabled: () => true, pendingDir: () => undefined, watchTargets: () => [] }, memento);
+  const recommended = () => { const msg = h.messages.at(-1); assert.ok(msg?.type === 'state'); return msg.state.claude.recommended; };
+  try {
+    h.receive({ type: 'ready' });
+    assert.equal(recommended(), '/h/.claude-work');
+    await h.panel.dispatch({ type: 'recommendDismiss', mode: 'claude', dir: '/h/.claude-work' });
+    assert.equal(recommended(), undefined);
+    h.visible(false);
+    used = 5;
+    h.panel.refresh();
+    await new Promise((resolve) => setImmediate(resolve));
+    used = 95;
+    h.visible(true);
+    assert.equal(recommended(), '/h/.claude-work');
+  } finally { h.panel.dispose(); resetConfig(); }
 });
 
 for (const locale of ['zh-tw', 'es', 'ja', 'ko'] as const) {

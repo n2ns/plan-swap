@@ -79,6 +79,7 @@ export function applySidebarDisplay(rows: AccountView[], display: SidebarDisplay
 export const VIEW_ID = 'planswap.accounts';
 
 const ACTIVE_TAB_KEY = 'panel.activeTab';
+const FILE_EVENT_DELAY_MS = 500;
 
 /** Data source of a panel tab; Claude and Codex each implement it */
 export interface PanelSource {
@@ -173,9 +174,11 @@ const EMPTY_SOURCE: PanelSource = { accounts: () => [], enabled: () => false, pe
  *
  * Incoming messages are checked with checkMessage first (malformed ones are logged and dropped). 'ready' pushes the
  * state and delivers a queued focusAdd; 'setTab' only writes the memento (no push); every other message goes to the
- * handler of its mode (dispatch). The state is pushed again when the view becomes visible; when hidden the ready flag
- * is cleared, so a replacement document must send 'ready' before queued focus requests are delivered. Every state push
- * fires onDidChange.
+ * handler of its mode (dispatch). The document is kept while the view is hidden (retainContextWhenHidden, extension.ts)
+ * and sends no second 'ready' when shown again: it still shows the last state then, even while the extension host is
+ * stalled, and gets the current one pushed. While hidden no state is built or sent, and the page is told to drop shown
+ * API keys ('hidden'). A disposed view clears the ready flag, so a replacement document must send 'ready' before queued
+ * focus requests are delivered. Every refresh, also a hidden one, fires onDidChange.
  */
 export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposable {
   private view?: vscode.WebviewView;
@@ -186,12 +189,13 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
   // Focus request received before the panel page is ready
   private pendingFocusAdd?: TabMode;
   private ready = false;
-  private pageStartedAt = 0;
   private readonly changed = new vscode.EventEmitter<void>();
   // Fires when accounts or watched files change, so the status bar can sync
   readonly onDidChange = this.changed.event;
   // Keyed by the absolute path of the watched file
   private readonly watchers = new Map<string, vscode.Disposable>();
+  // Pending refresh of a burst of file events
+  private fileTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -253,7 +257,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     this.refresh();
   }
 
-  /** Both tabs: sync watchers + push the full state */
+  /** Every tab: sync watchers + push the full state (while hidden: only report the change) */
   refresh(): void {
     this.syncWatchers();
     this.pushState();
@@ -275,7 +279,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
     this.ready = false;
-    this.pageStartedAt = performance.now();
+    const pageStartedAt = performance.now();
     console.info('[planswap] panel document created');
     const media = vscode.Uri.joinPath(this.extensionUri, 'dist', 'media');
     // Set the CSP page before options; the reverse order loads an empty page first and triggers a "missing CSP" warning
@@ -289,7 +293,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
         return;
       }
       if (msg.type === 'ready') {
-        console.info(`[planswap] panel ready: ${(performance.now() - this.pageStartedAt).toFixed(1)}ms since document creation/show`);
+        console.info(`[planswap] panel ready: ${(performance.now() - pageStartedAt).toFixed(1)}ms since document creation`);
         this.ready = true;
         this.pushState();
         if (this.pendingFocusAdd) {
@@ -302,12 +306,8 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
       } else void this.dispatch(msg);
     });
     view.onDidChangeVisibility(() => {
-      if (view.visible) {
-        this.pageStartedAt = performance.now();
-        this.pushState();
-      } else {
-        this.ready = false;
-      }
+      if (view.visible) this.pushState();
+      else this.post({ type: 'hidden' });
     });
     view.onDidDispose(() => {
       if (this.view === view) {
@@ -332,6 +332,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
   }
 
   dispose(): void {
+    clearTimeout(this.fileTimer);
     for (const w of this.watchers.values()) w.dispose();
     this.watchers.clear();
     this.changed.dispose();
@@ -368,7 +369,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     // The banner names the account that is current now: a later switch in another window, or a rename, updates it
     const switchedTo = mode === 'claude' && this.switchedTo !== undefined ? rows.find((r) => r.isCurrent)?.label ?? this.switchedTo : undefined;
     const dismissals = this.dismissals?.[mode];
-    void dismissals?.releaseRecovered(rows, recommendationThreshold()).catch((err: unknown) => console.error('[planswap] releasing a closed recommendation failed:', err));
+    this.releaseRecovered(mode, rows);
     const shown = this.recommendation(mode, rows);
     return {
       enabled: source.enabled(),
@@ -386,6 +387,10 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     };
   }
 
+  private releaseRecovered(mode: PanelMode, rows: AccountView[]): void {
+    void this.dismissals?.[mode].releaseRecovered(rows, recommendationThreshold()).catch((err: unknown) => console.error('[planswap] releasing a closed recommendation failed:', err));
+  }
+
   // The agy tab: no recommendations, no API cards; email, sidebar display and notice as the source gives them
   private agyTabState(source: PanelSource): TabState {
     const display = sidebarDisplay();
@@ -399,6 +404,17 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
   }
 
   private pushState(): void {
+    if (this.visible) this.sendState();
+    else {
+      // A recovery nobody sees still releases a closed card; the rows are read only while one is closed
+      for (const mode of ['claude', 'codex'] as const) {
+        if (this.dismissals?.[mode].active) this.releaseRecovered(mode, this.sources[mode].accounts());
+      }
+    }
+    this.changed.fire();
+  }
+
+  private sendState(): void {
     const startedAt = performance.now();
     const state: PanelState = {
       active: this.activeTab,
@@ -411,7 +427,6 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     };
     console.debug(`[planswap] state read: ${(performance.now() - startedAt).toFixed(1)}ms; claude=${state.claude.accounts.length}, codex=${state.codex.accounts.length}`);
     this.post({ type: 'state', state });
-    this.changed.fire();
   }
 
   // Security boundary, never relaxed: default-src 'none', nonce-only scripts, styles from the Webview source plus
@@ -443,6 +458,15 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
 </html>`;
   }
 
+  // The CLIs rewrite their info files often and in bursts, and each push reads every account: events within
+  // FILE_EVENT_DELAY_MS of the first one share one push
+  private fileChanged(): void {
+    this.fileTimer ??= setTimeout(() => {
+      this.fileTimer = undefined;
+      this.pushState();
+    }, FILE_EVENT_DELAY_MS);
+  }
+
   // Keep the watcher set equal to the union of both sources' watchTargets(); watcher callbacks only push state (no re-sync) to avoid loops
   private syncWatchers(): void {
     // Keyed by comparablePath: on Windows two spellings of one file (drive letter or folder case) share one watcher
@@ -458,7 +482,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
       const watcher = vscode.workspace.createFileSystemWatcher(
         new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)),
       );
-      const fire = () => this.pushState();
+      const fire = () => this.fileChanged();
       this.watchers.set(
         key,
         vscode.Disposable.from(watcher, watcher.onDidCreate(fire), watcher.onDidChange(fire), watcher.onDidDelete(fire)),

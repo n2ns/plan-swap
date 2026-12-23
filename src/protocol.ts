@@ -141,6 +141,8 @@ export type ToWebview =
   | { type: 'renameResult'; mode: TabMode; dir: string; error?: string }
   // The webview switches to that tab and focuses the input
   | { type: 'focusAdd'; mode: TabMode }
+  // The sidebar was hidden; its page lives on, so API key fields are masked and a shown saved key is removed
+  | { type: 'hidden' }
   // CLI and extension versions, shown in a card at the bottom of the panel
   | { type: 'versions'; items: Array<{ label: string; value: string }> }
   // Answer to 'providerModels' with the same request number: the model IDs, or a localized error

@@ -221,7 +221,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   ctx.subscriptions.push(
     panel,
-    vscode.window.registerWebviewViewProvider(VIEW_ID, panel),
+    // The page is kept while hidden: a recreated one shows no account until the extension host answers, which takes seconds
+    // while another extension stalls it
+    vscode.window.registerWebviewViewProvider(VIEW_ID, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     statusBar,
     ...registerCommands({ store, panel, statusBar, labels: claudeLabels, exclusions: claudeExclusions, codex, tools, modelCache: claudeModelCache, checkSubscription: usageOrchestration.checkSubscription,
       bundledClaude, provideTerminalCheck: (check) => { terminalChecks.claude = check; }, refreshAgy: () => refreshAgy?.() ?? Promise.resolve() }),

@@ -354,7 +354,8 @@ let lastModelRequest = 0;
  * (DeepSeek: its catalog models), or typed only after
  * that load failed (an endpoint without a usable /models). Created once per
  * form so typed values survive re-renders. The key leaves the page only in the messages that need it, a saved key
- * arrives only in providerKeyResult after a click on the eye, and both are cleared with clear().
+ * arrives only in providerKeyResult after a click on the eye; both are cleared with clear(), and conceal() hides them
+ * with the sidebar.
  */
 class ApiFields {
   readonly root = h('div', { class: 'api-fields' });
@@ -640,6 +641,14 @@ class ApiFields {
     this.updateVisibility();
   }
 
+  /** The sidebar was hidden: a typed key is masked, a shown saved one leaves the page (an empty field keeps it) */
+  conceal(): void {
+    if (this.fetchedKey !== undefined && this.key.value.trim() === this.fetchedKey) this.key.value = '';
+    this.fetchedKey = undefined;
+    this.hideKey();
+    this.onChange();
+  }
+
   clear(): void {
     clearTimeout(this.autoTimer);
     this.autoTimer = undefined;
@@ -905,6 +914,11 @@ class Page {
 
   onProviderKey(dir: string, key?: string, error?: string): void {
     if (dir === this.editingDir) this.editFields?.showKey(key, error);
+  }
+
+  onHidden(): void {
+    this.apiFields.conceal();
+    this.editFields?.conceal();
   }
 
   onSaveProviderResult(dir: string, error?: string): void {
@@ -1800,6 +1814,8 @@ window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
     pages[msg.mode].onSaveProviderResult(msg.dir, msg.error);
   } else if (msg.type === 'providerKeyResult') {
     pages[msg.mode].onProviderKey(msg.dir, msg.key, msg.error);
+  } else if (msg.type === 'hidden') {
+    for (const mode of MODES) pages[mode].onHidden();
   } else if (msg.type === 'focusAdd') {
     if (activeTab !== msg.mode) {
       setActiveTab(msg.mode);

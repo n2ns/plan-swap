@@ -117,6 +117,19 @@ export async function run(ctx) {
   await shot(`${locale}-${width}-edit-key-shown.png`);
   await eye.click();
   await step('A second click hides it again', await svcEdit.locator('.api-key').getAttribute('type') === 'password');
+  // The page outlives a hidden sidebar: neither a shown saved key nor a typed one may stay readable in it
+  await page.evaluate(() => window.preview.post({ type: 'hidden' }));
+  await step('Hiding the sidebar removes the saved key from the page', await svcEdit.locator('.api-key').evaluate((el) => el.value) === ''
+    && await svcEdit.locator('.api-key').getAttribute('type') === 'password');
+  await svcEdit.locator('.api-key input').fill('typed-new-key');
+  await eye.click();
+  await page.evaluate(() => window.preview.post({ type: 'hidden' }));
+  await step('Hiding the sidebar masks a typed key and keeps it', await svcEdit.locator('.api-key').getAttribute('type') === 'password'
+    && await svcEdit.locator('.api-key').evaluate((el) => el.value) === 'typed-new-key');
+  await svcEdit.locator('.api-key input').fill('');
+  await eye.click();
+  await page.evaluate(() => window.preview.post({ type: 'providerKeyResult', mode: 'claude', dir: '/fixture/.claude-gateway', key: 'synthetic-saved-key' }));
+  await eye.click();
   // The shown saved key is still in the (hidden) field: another service must not take it
   await svcEdit.locator('.api-service').evaluate((el) => { el.value = 'kimi'; el.dispatchEvent(new Event('change')); });
   await page.waitForTimeout(100);
