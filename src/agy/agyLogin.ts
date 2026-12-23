@@ -14,7 +14,8 @@
 //   an item of that service and user, agy reads it instead, which PlanSwap cannot write: switching is refused then, also
 //   when a session bus exists but that lookup fails (go-keyring talks to D-Bus itself, so a missing gdbus proves nothing),
 //   and when there is no session bus but dbus-launch is on PATH and the Secret Service can be activated (go-keyring
-//   then starts a bus of its own, where it would start).
+//   then starts a bus of its own, where it would start). In WSL or over SSH agy never uses the keyring, so none of this
+//   applies there.
 // - macOS: the login Keychain generic password (service gemini, account antigravity), read and written through
 //   /usr/bin/security like go-keyring does; the value is "go-keyring-base64:" + base64 of the JSON.
 // - Windows: the Credential Manager generic credential "gemini:antigravity" (user antigravity), the bare JSON as UTF-8
@@ -260,15 +261,21 @@ export function fileStore(
   };
 }
 
-// Whether agy on Linux goes straight to its files, whatever the Secret Service holds
+// Whether agy runs in WSL or over SSH, where it never uses the keyring, whatever the session bus or the Secret Service
+// holds (docs/research/agy.md, Fact 14)
+function fileOnlyEnv(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(env.WSL_DISTRO_NAME || env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY);
+}
+
+// Whether agy on Linux selects its sign-in with the session file next to its token file
 function bypassesKeyring(env: NodeJS.ProcessEnv, runUser: string): boolean {
-  return Boolean(env.WSL_DISTRO_NAME || env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY) || !sessionBus(env, runUser);
+  return fileOnlyEnv(env) || !sessionBus(env, runUser);
 }
 
 /**
  * Where agy's go-keyring would find its sign-in on Linux: 'item' when the Secret Service holds an item of agy's service
- * and user, or of its unified user where agy uses the keyring (SearchItems over D-Bus with gdbus; only object paths come
- * back, never a secret), 'none' when it holds none,
+ * and user, or of its unified user (SearchItems over D-Bus with gdbus; only object paths come back, never a secret),
+ * 'none' in WSL or over SSH, where agy never uses the keyring (nothing is looked up), when it holds none,
  * when no Secret Service runs on the bus, or when there is no session bus and none with a Secret Service could be
  * started (agy then uses its file), and 'unknown' when a session bus exists but the lookup failed (no gdbus, a timeout, another D-Bus
  * error; go-keyring talks to D-Bus itself, so agy may still read the keyring) or when there is no session bus but
@@ -278,11 +285,12 @@ function bypassesKeyring(env: NodeJS.ProcessEnv, runUser: string): boolean {
 export async function secretServiceState(
   run: Run = defaultRun, env: NodeJS.ProcessEnv = process.env, runUser = RUN_USER, fixedDataDirs: readonly string[] = FIXED_DATA_DIRS,
 ): Promise<'item' | 'none' | 'unknown'> {
+  if (fileOnlyEnv(env)) return 'none';
   const bus = sessionBus(env, runUser);
   // Without a bus go-keyring's library starts one with dbus-launch (on PATH); when that bus could activate the Secret
   // Service, agy may read the keyring there, which cannot be ruled out without starting a bus (PlanSwap never does)
   if (!bus) return onPath('dbus-launch', env) && secretsActivatable(env, fixedDataDirs) ? 'unknown' : 'none';
-  for (const user of bypassesKeyring(env, runUser) ? [KEYRING_USER] : [KEYRING_USER, KEYRING_UNIFIED_USER]) {
+  for (const user of [KEYRING_USER, KEYRING_UNIFIED_USER]) {
     const r = await run('gdbus', ['call', ...bus, '--dest', 'org.freedesktop.secrets', '--object-path', '/org/freedesktop/secrets',
       '--method', 'org.freedesktop.Secret.Service.SearchItems', `{'service': '${KEYRING_SERVICE}', 'username': '${user}'}`]);
     if (r.code !== 0) return /org\.freedesktop\.DBus\.Error\.ServiceUnknown/.test(r.stderr) ? 'none' : 'unknown';

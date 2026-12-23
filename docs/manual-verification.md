@@ -171,7 +171,7 @@ User-operated, with two Google accounts that can sign in to agy. PlanSwap writes
 2. **First account**: signed in to agy with account A, the agy tab lists A as the current card with usage limits per model group (Gemini; Claude/GPT) matching agy's `/usage`. When agy shows a plan at startup, verify that the name appears on the card without the leading `Google AI ` after refresh without opening the terminal panel.
 3. **Second account**: **Open agy**, run `/logout`, then `/login` with account B: the tab lists A and B with B current; A's card keeps its earlier usage values and time.
 4. **Switch** to A with an agy session of B still running: no confirmation; the message says new sessions use A. A new `agy` session runs as A (its `/usage` matches A's card); the running session is not stopped. Later, note whether the running B session wrote B's sign-in back (the tab then shows B current again).
-5. **Failure**: on Linux with agy's sign-in kept in the Secret Service, the tab shows the keyring warning and switching does nothing.
+5. **Failure**: in a Linux desktop session (not WSL or SSH) with agy's sign-in kept in the Secret Service, the tab shows the keyring warning and switching does nothing.
 6. **Remove** B (not current): its card disappears and agy stays signed in to A; the current card has no trash button.
 7. Repeat steps 2-4 on macOS (Keychain) and native Windows (Credential Manager).
 

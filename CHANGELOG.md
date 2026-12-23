@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- agy: in WSL and over SSH, switching and usage recording no longer depend on the system keyring, which agy never uses there. A stopped user session bus made PlanSwap show "Could not check the system keyring" and disable both.
+
 ## [0.7.5] - 2026-12-23
 
 ### Fixed

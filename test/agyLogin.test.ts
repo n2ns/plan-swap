@@ -116,6 +116,19 @@ describe('fileStore (Linux / WSL)', () => {
     const other = fakeRun(() => ({ code: 1, stderr: 'Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: denied' }));
     assert.equal(await fileStore(file, other.run, bus).blocked(), 'keyringUnknown');
   });
+  for (const [name, vars] of [
+    ['WSL', { WSL_DISTRO_NAME: 'Ubuntu' }],
+    ['SSH_CONNECTION', { SSH_CONNECTION: '192.0.2.1 1 192.0.2.2 22' }],
+    ['SSH_CLIENT', { SSH_CLIENT: '192.0.2.1 1 22' }],
+    ['SSH_TTY', { SSH_TTY: '/dev/pts/0' }],
+  ] as Array<[string, NodeJS.ProcessEnv]>) {
+    test(`${name}: agy only uses its files, so the keyring is not looked up and a dead session bus does not matter`, async () => {
+      const dead = fakeRun(() => ({ code: 1, stderr: 'Error connecting: Could not connect: Connection refused' }));
+      const env = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus', ...vars };
+      assert.equal(await fileStore(agyTokenFile(tmp.home), dead.run, env).blocked(), undefined);
+      assert.equal(dead.calls.length, 0);
+    });
+  }
   test('no Secret Service, or no session bus at all, is file mode', async () => {
     const file = agyTokenFile(tmp.home);
     const bus = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' };
