@@ -5,7 +5,8 @@ on:
     tags:
       - 'v*'
 
-# Reading the repository is all the jobs need; the registries are reached with their own tokens
+# Reading the repository is all most jobs need. The Marketplace job also requests an OIDC id-token for
+# trusted publishing; Open VSX is reached with its own token.
 permissions:
   contents: read
 
@@ -79,6 +80,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [build, test-windows]
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -91,9 +95,7 @@ jobs:
           name: vsix-package
 
       - name: Publish to Marketplace
-        run: npx --yes @vscode/vsce@4.0.0 publish --packagePath *.vsix
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath *.vsix
 
   publish-openvsx:
     name: Publish to Open VSX
