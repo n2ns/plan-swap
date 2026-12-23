@@ -1,14 +1,14 @@
 # Changelog
 
-## [Unreleased]
-
-### Fixed
-
-- Opening the sidebar again after it was hidden shows the accounts at once. The page used to be rebuilt each time and stayed without accounts until the extension host answered, which could take seconds in a long-running window. An open form now also keeps its input; a shown API key is hidden with the sidebar.
+## [0.7.7] - 2026-12-24
 
 ### Changed
 
 - PlanSwap does less work in the background: bursts of account file changes cause one refresh, and a hidden sidebar no longer reads every account on each change.
+
+### Fixed
+
+- Opening the sidebar again after it was hidden shows the accounts at once. The page used to be rebuilt each time and stayed without accounts until the extension host answered, which could take seconds in a long-running window. An open form now also keeps its input; a shown API key is hidden with the sidebar.
 
 ## [0.7.6] - 2026-12-23
 
