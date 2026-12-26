@@ -418,8 +418,8 @@ function attempt(
 }
 
 /**
- * readCodexUsage with `codex` from PATH first; only when that is missing, the binary named by `fallback` (the one
- * bundled with the Codex extension), which is looked up lazily so nothing is searched while the CLI is installed.
+ * readCodexUsage with `codex` from PATH first; only when that is missing, the binary named by `fallback`
+ * (per-user installation or extension bundle), which is looked up lazily so nothing is searched while the CLI is installed.
  */
 export async function readCodexUsageWithFallback(dir: string, fallback: () => string | undefined, options: UsageOptions = {}): Promise<UsageResult> {
   const first = await readCodexUsage(dir, options);

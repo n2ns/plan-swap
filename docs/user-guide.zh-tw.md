@@ -32,7 +32,7 @@ Claude 帳號名稱旁的警告圖示表示訂閱存取遭拒。將游標停留�
 
 - 相容 VS Code 1.107 以上版本的編輯器（VS Code、Antigravity IDE 或 VSCodium）。PlanSwap 可在 WSL 遠端視窗、原生 Windows、macOS、本機 Linux 桌面或其他遠端視窗中執行。
 - 在該視窗執行的環境中安裝 PlanSwap，以及官方 Claude Code 和/或 Codex 擴充功能。
-- 選用：該環境的 PATH 中有 `claude` 和／或 `codex` 命令。該命令無法使用時，在終端機登入和查詢用量額度都會使用對應官方擴充功能內建的 CLI。
+- 在終端機登入和查詢用量額度時，PlanSwap 會先在 PATH 中尋找 `claude` 和 `codex`，在 Linux、WSL 和 macOS 上還會尋找 `~/.local/bin`，最後使用對應官方擴充功能內建的 CLI。
 - 在 WSL 和 Linux 上切換 Codex：登入 shell 必須是 Bash；在 macOS 上：必須是 zsh 或 bash。
 - 在 VS Code 或 VSCodium 的 WSL 視窗中切換 Codex：連接該視窗的擴充功能會在 WSL 伺服器啟動前讀取該編輯器 `server-env-setup` 中的 PlanSwap 區塊。VS Code 使用 Microsoft 的 Remote - WSL；VSCodium 需要安裝 [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) 擴充功能（`n2ns.wsl-remote`）。
 
@@ -40,7 +40,9 @@ Claude 帳號名稱旁的警告圖示表示訂閱存取遭拒。將游標停留�
 
 ## 熟悉側邊欄
 
-在活動列中按一下 **PlanSwap**，然後選擇 **Claude** 或 **Codex** 索引標籤。
+在活動列中按一下 **PlanSwap**。偵測到 CLI 或官方擴充功能時，側邊欄會顯示對應的 Claude 或 Codex 索引標籤。agy 只偵測 CLI。解除安裝後，有已儲存帳號的索引標籤會保留。狀態列會依可見的 Claude 和 Codex 索引標籤及顯示設定更新。
+
+沒有可顯示的索引標籤時，按一下**安裝**開啟官方安裝說明。回到編輯器後會自動偵測，也可以按一下**重新偵測**。
 
 - **預設帳號**：你現有的設定，通常是 `~/.claude` 或 `~/.codex`。在 Windows 上，`~` 指你的 Windows 使用者設定檔資料夾；在 WSL 中，指該發行版本內的主目錄。如果編輯器已經設定了 `CLAUDE_CONFIG_DIR`，Claude 的預設目錄會隨之改變。
 - **具名帳號**：像 `work` 或 `personal` 這樣的帳號，每個都有自己的目錄，例如 `~/.claude-work` 或 `~/.codex-work`。

@@ -11,8 +11,8 @@ import type * as vscode from 'vscode';
 import { activate } from '../src/extension';
 import { setLocale, t } from '../src/i18n';
 import { CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND } from '../src/statusBar';
-import { commands, resetConfig, setConfig, window } from './stubs/vscode';
-import { makeTempHome, MemoryMemento, POSIX_ONLY, type TempHome } from './helpers';
+import { commands, extensions, statusBarItems, resetConfig, setConfig, window } from './stubs/vscode';
+import { makeTempHome, MemoryMemento, POSIX_ONLY, withEnv, type TempHome } from './helpers';
 
 let tmp: TempHome;
 let subscriptions: Array<{ dispose(): unknown }> = [];
@@ -78,6 +78,59 @@ test('a manual refresh of a current account confirmed unavailable still queries 
   ctx.mock.timers.setTime(1_700_000_000_000 + 61_000);
   await commands.registered[CLAUDE_REFRESH_USAGE_COMMAND]();
   assert.deepEqual(calls.map((c) => c.probe), [false, true, false], 'the manual refresh queries usage; no automatic probe follows the denial');
+});
+
+test('usage can run both local-bin CLIs when PATH and official extensions are empty', POSIX_ONLY, async (ctx) => {
+  const bin = path.join(tmp.home, '.local', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  for (const name of ['claude', 'codex']) fs.writeFileSync(path.join(bin, name), '', { mode: 0o755 });
+  writeIdentity(path.join(tmp.home, '.claude.json'), 'current');
+  fs.mkdirSync(path.join(tmp.home, '.codex'));
+  fs.writeFileSync(path.join(tmp.home, '.codex', 'auth.json'), '{}');
+  const attempts: string[] = [];
+  ctx.mock.method(childProcess, 'spawn', (command: string) => {
+    attempts.push(command);
+    throw Object.assign(new Error('fake spawn'), { code: path.isAbsolute(command) ? 'EACCES' : 'ENOENT' });
+  });
+  await withEnv({ PATH: tmp.home }, async () => {
+    await activateExtension();
+    await commands.registered[CLAUDE_REFRESH_USAGE_COMMAND]();
+    await commands.registered['planswap.codex.refreshUsage']();
+  });
+  for (const name of ['claude', 'codex']) {
+    assert.deepEqual(attempts.filter((c) => path.basename(c) === name), [name, path.join(bin, name)]);
+  }
+});
+
+test('activation, extension changes, focus and Refresh detect tools without running them', POSIX_ONLY, async (ctx) => {
+  const originalPath = process.env.PATH;
+  process.env.PATH = tmp.home;
+  try {
+    const changed = ctx.mock.method(extensions, 'onDidChange');
+    const focus = ctx.mock.method(window, 'onDidChangeWindowState');
+    let installed = '';
+    ctx.mock.method(extensions, 'getExtension', (id: string) => id === installed ? { extensionPath: tmp.home } : undefined);
+    await activateExtension();
+    const item = statusBarItems.at(-1)!;
+    assert.equal(item.visible, false);
+    installed = 'openai.chatgpt';
+    (changed.mock.calls[0].arguments[0] as () => void)();
+    assert.equal(item.text, '$(dashboard) Codex');
+    installed = '';
+    const cli = path.join(tmp.home, 'claude');
+    fs.writeFileSync(cli, '', { mode: 0o755 });
+    for (const call of focus.mock.calls) (call.arguments[0] as (event: { focused: boolean }) => void)({ focused: true });
+    assert.equal(item.text, '$(dashboard) Claude');
+    fs.unlinkSync(cli);
+    await commands.registered['planswap.refresh']();
+    assert.equal(item.visible, false);
+    fs.mkdirSync(path.join(tmp.home, '.codex-work'));
+    await commands.registered['planswap.refresh']();
+    assert.equal(item.text, '$(dashboard) Codex');
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+  }
 });
 
 test('the sidebar page is kept while it is hidden, so showing it again waits for nothing', POSIX_ONLY, async (ctx) => {

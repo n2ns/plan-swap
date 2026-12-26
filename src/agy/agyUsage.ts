@@ -6,9 +6,8 @@
 // remaining_fraction, reset_time}. It names no account: the caller attributes the answer to the sign-in that was active
 // before and after the query (agyCommands).
 import { execFile, spawn } from 'node:child_process';
-import * as fs from 'node:fs';
+import { findCli } from '../findCli';
 import * as os from 'node:os';
-import * as path from 'node:path';
 import { isPlainObject } from '../platform';
 
 const USAGE_ARGS = ['usage', '--json'];
@@ -29,24 +28,8 @@ export type AgyUsageResult = { ok: true; usage: AgyUsage }
 
 /** Where the agy CLI is: the first agy on PATH (Windows: agy.exe / agy.cmd), else the installer's ~/.local/bin/agy. On Linux
  *  the Windows folders WSL appends to PATH (/mnt/<drive>/...) are skipped: a Windows-side agy is never found or run. */
-export function findAgy(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = os.homedir(),
-  runnable: (file: string) => boolean = (file) => isRunnable(file, platform)): string | undefined {
-  const names = platform === 'win32' ? ['agy.exe', 'agy.cmd'] : ['agy'];
-  const dirs = (env.PATH ?? env.Path ?? '').split(platform === 'win32' ? ';' : ':').map((d) => d.replace(/^"(.*)"$/, '$1'))
-    .filter((d) => d && !(platform === 'linux' && /^\/mnt\/[a-z](\/|$)/i.test(d)));
-  const candidates = [...dirs.flatMap((d) => names.map((n) => path.join(d, n))), ...(platform === 'win32' ? [] : [path.join(home, '.local', 'bin', 'agy')])];
-  return candidates.find(runnable);
-}
-
-// A regular file that this user may run (Windows: any file)
-function isRunnable(file: string, platform: NodeJS.Platform): boolean {
-  try {
-    if (!fs.statSync(file).isFile()) return false;
-    if (platform !== 'win32') fs.accessSync(file, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
+export function findAgy(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, home?: string, runnable?: (file: string) => boolean): string | undefined {
+  return findCli('agy', env, platform, home, runnable);
 }
 
 const WINDOW_MINUTES: Record<string, number> = { '5h': 300, weekly: 7 * 1440, daily: 1440 };

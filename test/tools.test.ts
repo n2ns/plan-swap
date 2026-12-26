@@ -1,16 +1,17 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import childProcess from 'node:child_process';
 import fsModule from 'node:fs';
 import * as path from 'node:path';
-import { agyCliVersion, checkSharedInBackground, runTool } from '../src/tools';
+import { agyCliVersion, collectVersions, checkSharedInBackground, runTool } from '../src/tools';
 import { LinkCheckNotices } from '../src/linkCheck';
 import { ensureClaudeLinks } from '../src/claudeShare';
 import { syncClaudeAccount } from '../src/claudeSync';
 import { ensureCodexLinks, isSharedCodexAccount } from '../src/codex/codexShare';
 import { joinSentences, setLocale, t } from '../src/i18n';
 import { commands, env, resetConfig, setConfig, window } from './stubs/vscode';
-import { inLocale, makeTempHome, MemoryMemento, POSIX_ONLY } from './helpers';
+import { inLocale, makeTempHome, MemoryMemento, POSIX_ONLY, withEnv } from './helpers';
 
 describe('Claude repair scope', POSIX_ONLY, () => {
   function fixture() {
@@ -550,6 +551,31 @@ describe('user guide button', () => {
       }
     } finally { setLocale('en'); }
   });
+});
+
+test('versions and update commands use local-bin installations when PATH is empty', POSIX_ONLY, async (ctx) => {
+  const tmp = makeTempHome('local-cli-tools');
+  try {
+    const bin = path.join(tmp.home, '.local', 'bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const created = ctx.mock.method(window, 'createTerminal');
+    const modes = ['claude', 'codex'] as const;
+    for (const mode of modes) fs.writeFileSync(path.join(bin, mode), '', { mode: 0o755 });
+    ctx.mock.method(childProcess, 'execFile', (cmd: string, _args: string[], _opts: unknown, done: (err: unknown, output: string) => void) => {
+      if (modes.some((mode) => cmd === path.join(bin, mode))) done(null, path.basename(cmd) + ' local');
+      else done({ code: 'ENOENT' }, '');
+    });
+    await withEnv({ PATH: '' }, async () => {
+      const versions = await collectVersions();
+      for (const mode of modes) {
+        assert.ok(versions.some((v) => v.value === mode + ' local'));
+        await runTool(mode, 'updateCli', {});
+        const terminal = created.mock.calls.at(-1)!.result!;
+        assert.ok(terminal.sent[0].includes(bin));
+        assert.ok(terminal.sent[0].endsWith(mode + ' update'));
+      }
+    });
+  } finally { tmp.restore(); }
 });
 
 describe('agyCliVersion', () => {

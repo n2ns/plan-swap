@@ -2,7 +2,7 @@
 // ~/.config/planswap/agy/accounts/<name>/ (folders 700, credential.json 600), and the user-initiated switch that puts a
 // saved copy into agy's single global sign-in (agyLogin.LiveStore). Imports no vscode.
 //
-// An account is recognized by its refresh token, then by its email. Reading the live sign-in saves it: a sign-in of a
+// An account is recognized by its refresh token, then by its email. Syncing the live sign-in saves it: a sign-in of a
 // saved account refreshes that copy (agy renews its tokens there), a new one is added. Nothing here refreshes tokens,
 // talks to Google or touches a running agy: sessions started before a switch keep the account they started with.
 import { createHash } from 'node:crypto';
@@ -81,18 +81,20 @@ export class AgyAccounts {
 
   /**
    * Reads agy's sign-in and saves it (a saved account's copy is replaced when it differs; a new email is added).
-   * A store that cannot be read is thrown (AgyError readFailed).
+   * A store that cannot be read is thrown (AgyError readFailed). When the CLI is missing or disappears
+   * during the read, canSave returns false and the result only identifies an existing saved copy.
    */
-  sync(): Promise<LiveState> {
-    return this.exclusive(() => this.syncNow());
+  sync(canSave?: () => boolean): Promise<LiveState> {
+    return this.exclusive(() => this.syncNow(canSave));
   }
 
-  private async syncNow(): Promise<LiveState> {
+  private async syncNow(canSave: () => boolean = () => true): Promise<LiveState> {
     const raw = await this.store.read();
     if (raw === undefined) return { signedIn: false, unrecognized: false };
     const login = decodeLogin(raw);
     if (!login) return { signedIn: true, unrecognized: true };
     const saved = this.match(login);
+    if (!canSave()) return { current: saved?.name, signedIn: true, unrecognized: !saved && !login.email };
     if (saved) {
       // A renewed document of a saved account that names no email keeps the saved one, so the copy stays recognizable
       const doc = login.email === undefined ? { ...login.doc, id_token_email: saved.email } : login.doc;
@@ -111,20 +113,24 @@ export class AgyAccounts {
    * never overwritten (unrecognized); a store agy would not read is refused (blocked); a write or read-back that fails
    * or does not match (verifyFailed) puts the previous sign-in back. Running agy sessions are neither checked nor stopped.
    */
-  switchTo(name: string): Promise<SwitchResult> {
-    return this.exclusive(() => this.switchNow(name));
+  switchTo(name: string, checkCli: () => void = () => {}): Promise<SwitchResult> {
+    return this.exclusive(() => this.switchNow(name, checkCli));
   }
 
-  private async switchNow(name: string): Promise<SwitchResult> {
+  private async switchNow(name: string, checkCli: () => void): Promise<SwitchResult> {
+    checkCli();
     const target = this.find(name);
     if (!target) throw new AgyError('unknownAccount');
     const blocked = await this.store.blocked();
     if (blocked) throw new AgyError(blocked);
-    const live = await this.syncNow();
+    const live = await this.syncNow(() => { checkCli(); return true; });
+    checkCli();
     if (live.unrecognized) throw new AgyError('unrecognized');
     if (live.current === name) return 'already';
     const previous = live.current !== undefined ? this.find(live.current) : undefined;
-    await this.keepReplaced(target.login.doc);
+    await this.keepReplaced(target.login.doc, checkCli);
+    // Once writing starts, always finish verification and any required rollback.
+    checkCli();
     try {
       await this.store.write(target.login.doc);
       const back = await this.store.read();
@@ -139,23 +145,28 @@ export class AgyAccounts {
 
   // The place doc is written to may hold a sign-in agy is not reading now (LiveStore.read): an account not saved yet is
   // saved, one that cannot be named is refused. A saved account's copy is kept, since the one found here may be older
-  private async keepReplaced(doc: Record<string, unknown>): Promise<void> {
+  private async keepReplaced(doc: Record<string, unknown>, checkCli: () => void): Promise<void> {
     const raw = await this.store.read(doc);
     const login = raw === undefined ? undefined : decodeLogin(raw);
     if (!login || this.match(login)) return;
     if (login.email === undefined) throw new AgyError('unrecognized');
+    checkCli();
     this.save(accountName(login.email), login.doc);
   }
 
-  /** Deletes PlanSwap's copy of an account (never agy's own sign-in); the account agy is signed in to is refused. */
-  remove(name: string): Promise<void> {
-    return this.exclusive(() => this.removeNow(name));
+  /** Identify the live account read-only, then delete only a known non-current saved copy. */
+  remove(name: string, checkCli: () => void = () => {}): Promise<void> {
+    return this.exclusive(() => this.removeNow(name, checkCli));
   }
 
-  private async removeNow(name: string): Promise<void> {
-    const account = this.find(name);
-    if (!account) throw new AgyError('unknownAccount');
-    const live = await this.syncNow();
+  private async removeNow(name: string, checkCli: () => void): Promise<void> {
+    checkCli();
+    if (!this.find(name)) throw new AgyError('unknownAccount');
+    const blocked = await this.store.blocked();
+    if (blocked) throw new AgyError(blocked);
+    const live = await this.syncNow(() => false);
+    checkCli();
+    if (live.unrecognized) throw new AgyError('unrecognized');
     if (live.current === name) throw new AgyError('removeCurrent');
     // Only a folder matching NAME_RE directly under the root; never follows a link out of it
     const dir = path.join(this.root, name);

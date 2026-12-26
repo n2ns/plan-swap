@@ -22,7 +22,7 @@ export interface ClaudeUsage {
   checkedAt: number;
 }
 
-/** cliMissing: no `claude`, Windows `claude.cmd`, or available bundled CLI; timeout: the whole run exceeded timeoutMs;
+/** cliMissing: no `claude`, Windows `claude.cmd`, or available fallback CLI; timeout: the whole run exceeded timeoutMs;
  *  notRefreshed: valid report but the cache predates the run by more than 2 minutes or is too far in the future;
  *  noUsage: unavailable report, changed/missing identity, or no attributable cache supporting the report's empty state;
  *  failed: invalid report/result, unparsable output, abnormal exit, output over 1 MiB, spawn error or cancel. */
@@ -42,7 +42,7 @@ export type ClaudeUsageSpawn = (command: string, args: string[], options: childP
 
 export interface ClaudeQueryOptions {
   spawn?: ClaudeUsageSpawn;
-  /** Look up the official extension's binary only when the PATH commands are missing. */
+  /** Look up the per-user or bundled binary only when the PATH commands are missing. */
   fallback?: () => string | undefined;
   /** Variables of the Claude Code setting (settingEnv) */
   env?: Record<string, string>;

@@ -105,8 +105,8 @@ body {
   min-width: 0;
   transition: background var(--ease), color var(--ease), box-shadow var(--ease);
 }
-/* The agy tab is hidden while the host finds no agy CLI; display above would override [hidden] */
-.tab[hidden] { display: none; }
+/* Explicit display rules would override the hidden attribute. */
+.tabs[hidden], .welcome[hidden], .page-tools[hidden], .add-toggle[hidden], .tab[hidden] { display: none; }
 .tab vscode-icon { flex: none; color: inherit; }
 .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
@@ -730,3 +730,36 @@ html:lang(ko) { word-break: keep-all; }
 .version-value { color: var(--ink); font-size: 0.95em; font-family: var(--vscode-editor-font-family); min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .tools .icon-btn:hover { color: var(--ink); }
 
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 24px 12px;
+  overflow-wrap: anywhere;
+}
+.welcome h2 { margin: 0 0 8px; font-size: 1.4em; }
+.welcome p { margin: 0 0 8px; color: var(--secondary); }
+.welcome vscode-button { margin-top: 8px; }
+.install {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 8px;
+  color: var(--ink);
+  background: var(--surface-1);
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  cursor: pointer;
+}
+.install:hover { background: var(--surface-2); }
+.install:focus-visible { outline: 1px solid var(--accent); }
+.install-link {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--vscode-textLink-foreground);
+}

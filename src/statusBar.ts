@@ -1,7 +1,7 @@
 // The PlanSwap status bar item and its HTML tooltip. Imports vscode.
 import * as vscode from 'vscode';
-import * as fs from 'node:fs';
-import { claudeJsonPath, findSameDir, readAccountInfo, samePath } from './paths';
+import { productVisibility } from './productVisibility';
+import { findSameDir, readAccountInfo, samePath } from './paths';
 import { currentDir, isExplicitConfigDir } from './claudeSettings';
 import type { AccountStore } from './accounts';
 import { EXTERNAL_NAME, labelFor, type LabelStore } from './labels';
@@ -365,8 +365,7 @@ function candidatesOf(windows: ReadonlyArray<UsageWindow | ClaudeUsageWindow>): 
  * planswap.usageDisplay (usageDisplay) picks whether the text, bars and percentages show what is left or what is used;
  * the background always follows what is left.
  *
- * A selected vendor is shown when its effective configuration directory or a registered account directory exists (Claude also
- * when its resolved .claude.json exists); no network access or sign-in is needed, and with neither vendor the item is
+ * A selected vendor follows the sidebar visibility rule; no network access or sign-in is needed, and with neither vendor the item is
  * hidden. Without a Codex store (initialization failed) only Claude is shown. Registered rows are matched with
  * findSameDir, so another spelling of a folder keeps its registered label. Codex identity comes from effectiveDir(),
  * never from the pending selection.
@@ -403,6 +402,7 @@ export class StatusBar implements vscode.Disposable {
     private readonly store: AccountStore,
     private readonly labels: LabelStore,
     private readonly codex?: { store: CodexAccountStore; labels: LabelStore },
+    private readonly visible = productVisibility(store, codex?.store).visible,
   ) {
     this.update();
   }
@@ -438,9 +438,7 @@ export class StatusBar implements vscode.Disposable {
     const candidates: number[] = [];
     const dir = currentDir();
     const explicit = isExplicitConfigDir(dir);
-    const hasClaude = settings.claude && (fs.existsSync(dir) || fs.existsSync(claudeJsonPath(dir, explicit)) ||
-      this.store.named().some((account) => fs.existsSync(account.dir)));
-    if (hasClaude) {
+    if (settings.claude && this.visible('claude')) {
       const account = sameDirAccount(this.store.all(), dir);
       const label = labelFor(account ? account.name : EXTERNAL_NAME, this.labels);
       // An API card shows its label and service instead of a sign-in, and no usage (its info file is not read)
@@ -461,7 +459,7 @@ export class StatusBar implements vscode.Disposable {
       });
     }
     const codexDir = effectiveDir();
-    if (this.codex && settings.codex && (fs.existsSync(codexDir) || this.codex.store.all().some((account) => fs.existsSync(account.dir)))) {
+    if (this.codex && settings.codex && this.visible('codex')) {
       const all = this.codex.store.all();
       const account = sameDirAccount(all, codexDir);
       const label = labelFor(account ? account.name : EXTERNAL_NAME, this.codex.labels);

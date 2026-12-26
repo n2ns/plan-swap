@@ -32,7 +32,7 @@ Claude アカウント名の横の警告アイコンは、サブスクリプシ�
 
 - VS Code 1.107 以降と互換性のあるエディター（VS Code、Antigravity IDE、VSCodium）。PlanSwap は WSL のリモートウィンドウ、ネイティブ Windows、macOS、ローカルの Linux デスクトップ、その他のリモートウィンドウで動作します。
 - そのウィンドウが動作する環境に、PlanSwap と公式の Claude Code 拡張機能または Codex 拡張機能（あるいは両方）がインストールされていること。
-- 任意：その環境の PATH 上の `claude` または `codex` コマンド。コマンドが利用できない場合、ターミナルからのサインインと使用量の確認には、対応する公式拡張機能に同梱された CLI が使われます。
+- ターミナルからのサインインと使用量の確認では、まず PATH 上で `claude` と `codex` を探し、Linux、WSL、macOS では次に `~/.local/bin` を確認します。見つからない場合は対応する公式拡張機能に同梱された CLI を使います。
 - WSL と Linux で Codex を切り替える場合：ログインシェルが Bash であること。macOS の場合：zsh または bash であること。
 - VS Code または VSCodium の WSL ウィンドウで Codex を切り替える場合：ウィンドウを接続する拡張機能が、WSL サーバーの起動前にそのエディターの `server-env-setup` にある PlanSwap のブロックを読み込みます。VS Code では Microsoft の Remote - WSL を使い、VSCodium では [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) 拡張機能（`n2ns.wsl-remote`）が必要です。
 
@@ -40,7 +40,9 @@ Claude アカウント名の横の警告アイコンは、サブスクリプシ�
 
 ## サイドバーの見かた
 
-アクティビティバーの **PlanSwap** をクリックし、**Claude** タブまたは **Codex** タブを選びます。
+アクティビティバーで **PlanSwap** を開きます。Claude と Codex は CLI または公式拡張機能、agy は CLI が検出されると表示されます。保存済みのアカウントがあるタブはアンインストール後も残ります。ステータスバーには表示中の Claude と Codex のタブと表示設定が反映されます。
+
+タブがない場合は **インストール** で公式の手順を開きます。エディターに戻ると自動で再検出されます。**再検出** を押すこともできます。
 
 - **既定のアカウント**：既存の設定で、通常は `~/.claude` または `~/.codex` です。Windows では `~` は Windows のユーザープロファイルを、WSL ではそのディストリビューション内のホームディレクトリを指します。エディターで `CLAUDE_CONFIG_DIR` がすでに設定されている場合、Claude の既定のディレクトリはそれに従います。
 - **名前付きアカウント**：`work` や `personal` などのアカウントで、それぞれ専用のディレクトリ（例：`~/.claude-work`、`~/.codex-work`）を持ちます。

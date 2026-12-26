@@ -12,9 +12,9 @@ import { readAccountInfo } from '../src/paths';
 import type { AccountView, FromWebview, ToWebview } from '../src/protocol';
 import { makeTempHome, MemoryMemento } from './helpers';
 import { intlLocale, setLocale, t } from '../src/i18n';
-import { resetConfig, setConfig, setConfigDefault, updates, workspace } from './stubs/vscode';
+import { commands, env, window, resetConfig, setConfig, setConfigDefault, updates, workspace } from './stubs/vscode';
 
-function harness(claude?: PanelSource, memento = new MemoryMemento()) {
+function harness(claude?: PanelSource, memento = new MemoryMemento(), visible?: (mode: 'claude' | 'codex') => boolean) {
   const messages: ToWebview[] = [];
   let receive!: (msg: FromWebview) => void;
   let visibility!: () => void;
@@ -32,10 +32,46 @@ function harness(claude?: PanelSource, memento = new MemoryMemento()) {
   };
   const source: PanelSource = claude ?? { accounts: () => [], enabled: () => true, pendingDir: () => undefined, watchTargets: () => [] };
   const panel = new AccountsPanel({ path: '/extension' } as vscode.Uri, { claude: source, codex: source }, new MemoryMemento(),
-    { claude: new RecommendDismissals(memento, 'claude.recommendDismissed'), codex: new RecommendDismissals(memento, 'codex.recommendDismissed') });
+    { claude: new RecommendDismissals(memento, 'claude.recommendDismissed'), codex: new RecommendDismissals(memento, 'codex.recommendDismissed') }, visible);
   panel.resolveWebviewView(view as unknown as vscode.WebviewView);
   return { panel, view, messages, receive: (msg: FromWebview) => receive(msg), visible(value: boolean) { view.visible = value; visibility(); }, dispose: () => dispose() };
 }
+
+test('the host keeps the last selection while agy is unavailable', () => {
+  const h = harness();
+  try {
+    h.receive({ type: 'setTab', mode: 'agy' });
+    h.receive({ type: 'ready' });
+    const [msg] = h.messages;
+    assert.ok(msg.type === 'state' && msg.state.active === 'agy' && !msg.state.agy);
+  } finally { h.panel.dispose(); }
+});
+
+test('the add command explains a missing product instead of targeting a hidden form', async (ctx) => {
+  const h = harness(undefined, undefined, (mode) => mode === 'codex');
+  const info = ctx.mock.method(window, 'showInformationMessage');
+  try {
+    h.receive({ type: 'ready' });
+    const [msg] = h.messages;
+    assert.ok(msg.type === 'state' && msg.state.claude.hidden && !msg.state.codex.hidden);
+    await h.panel.focusAdd('claude');
+    assert.equal(info.mock.callCount(), 1);
+    assert.equal(h.messages.length, 1);
+  } finally { h.panel.dispose(); }
+});
+
+test('welcome actions use host-selected installation guides and the refresh command', async (ctx) => {
+  const h = harness();
+  const open = ctx.mock.method(env, 'openExternal');
+  const command = ctx.mock.method(commands, 'executeCommand');
+  try {
+    for (const mode of ['claude', 'codex', 'agy'] as const) await h.panel.dispatch({ type: 'install', mode });
+    assert.deepEqual(open.mock.calls.map((c) => new URL(c.arguments[0].toString()).hostname),
+      ['code.claude.com', 'developers.openai.com', 'antigravity.google']);
+    await h.panel.dispatch({ type: 'redetect', mode: 'claude' });
+    assert.deepEqual(command.mock.calls[0].arguments, ['planswap.refresh']);
+  } finally { h.panel.dispose(); }
+});
 
 test('add account waits for the first document and sends state before focus', async () => {
   const h = harness();

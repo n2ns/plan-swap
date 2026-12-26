@@ -22,7 +22,8 @@ import type { PanelMode, ToolId } from './protocol';
 import { getLocale, joinSentences, LOCALE_INFO, t } from './i18n';
 import { CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND, CODEX_REFRESH_ALL_USAGE_COMMAND, REFRESH_USAGE_COMMAND } from './statusBar';
 import { isWindows, errText } from './platform';
-import { accountTerminalShell } from './terminalShell';
+import { localCli } from './findCli';
+import { accountTerminalShell, bundledPathAssignment } from './terminalShell';
 import { findAgy } from './agy/agyUsage';
 
 export interface ShareOps {
@@ -84,7 +85,7 @@ function userGuideUrl(): string {
  * - cliVersions: collectVersions, pushed to the panel through deps.postVersions or shown in a QuickPick.
  * - sync: checks every shared account of the vendor read only and offers to repair them (syncShared).
  * - updateCli: a terminal running `claude update`, or `codex update` with CODEX_HOME removed from its environment
- *   (`env -u CODEX_HOME` on Linux); no pre-check and no state change. Available even when Codex is not initialized.
+ *   (`env -u CODEX_HOME` on Linux); appends the local CLI folder when available, with no state change. Available even when Codex is not initialized.
  */
 export async function runTool(mode: PanelMode, tool: ToolId, deps: ToolDeps): Promise<void> {
   switch (tool) {
@@ -130,7 +131,9 @@ export async function runTool(mode: PanelMode, tool: ToolId, deps: ToolDeps): Pr
         shellPath: accountTerminalShell(),
         env: isWindows() && mode === 'codex' ? { CODEX_HOME: null } : undefined,
       });
-      terminal.sendText(mode === 'claude' ? 'claude update' : isWindows() ? 'codex update' : 'env -u CODEX_HOME codex update');
+      const local = localCli(mode);
+      const prefix = !isWindows() && mode === 'codex' ? 'env -u CODEX_HOME ' : local ? 'env ' : '';
+      terminal.sendText(`${prefix}${local ? bundledPathAssignment(local) + ' ' : ''}${mode} update`);
       terminal.show();
       return;
     }
@@ -411,12 +414,16 @@ function whereFinds(cmd: string): Promise<boolean> {
 // Runs `<cmd> --version` read-only; shows "not found" when not installed, otherwise an error summary
 async function cliVersion(cmd: string): Promise<string> {
   if (isWindows() && !(await whereFinds(cmd))) return t('tools.ver.notFound');
+  const fallback = cmd === 'claude' || cmd === 'codex' ? localCli(cmd) : undefined;
   return new Promise((resolve) => {
     // Windows: npm installs .cmd shims that only a shell resolves; the command line is a fixed literal, passed as one
     // string (arguments next to shell: true are deprecated)
     const run = (callback: (err: Error | null, stdout: string) => void): void => {
       if (isWindows()) execFile(`${cmd} --version`, [], { timeout: 8000, shell: true, windowsHide: true }, callback);
-      else execFile(cmd, ['--version'], { timeout: 8000, windowsHide: true }, callback);
+      else execFile(cmd, ['--version'], { timeout: 8000, windowsHide: true }, (error, stdout) => {
+        if (error?.code === 'ENOENT' && fallback) execFile(fallback, ['--version'], { timeout: 8000, windowsHide: true }, callback);
+        else callback(error, stdout);
+      });
     };
     run((err, stdout) => {
       if (err) {
@@ -445,7 +452,7 @@ export async function agyCliVersion(found: string | undefined): Promise<string> 
 }
 
 /**
- * Read-only `--version` of the claude, codex and agy CLIs (in parallel, PATH inherited from the extension host, 8 s
+ * Read-only `--version` of the claude, codex and agy CLIs (in parallel, host PATH then the per-user installation, 8 s
  * timeout; agy through agyCliVersion) and the versions of the Claude Code and Codex extensions. Not found, timed out,
  * failed (first line of the error) and no output each get their own text. No network access and no update check.
  */

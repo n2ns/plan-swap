@@ -67,6 +67,25 @@ const reset = (): void => {
   fs.rmSync(path.dirname(STATE_FILE()), { recursive: true, force: true });
 };
 
+test('a credential store preference alone does not make Codex visible', () => {
+  const dir = at('.codex');
+  fs.mkdirSync(dir, { recursive: true });
+  const state = new MemoryMemento();
+  const bar = new StatusBar(new AccountStore(state), new LabelStore(state, 'claude.labels'),
+    { store: new CodexAccountStore(state), labels: new LabelStore(state, 'codex.labels') });
+  try {
+    for (const pref of ['auto', 'ephemeral', 'keyring']) {
+      fs.writeFileSync(path.join(dir, 'config.toml'), `cli_auth_credentials_store = "${pref}"\n`);
+      bar.update();
+      assert.equal(statusBarItems.at(-1)!.visible, false, pref);
+    }
+  } finally {
+    bar.dispose();
+    fs.unlinkSync(path.join(dir, 'config.toml'));
+    fs.rmdirSync(dir);
+  }
+});
+
 describe('login shell and block file', () => {
   test('macLoginShell: $SHELL first, then the user database, else undefined', () => {
     assert.equal(macLoginShell({ SHELL: '/bin/bash' }, () => '/bin/zsh'), '/bin/bash');
@@ -517,7 +536,7 @@ describe('restart guidance and commands on macOS', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'config.toml'), 'cli_auth_credentials_store = "keyring"\n');
     const state = new MemoryMemento();
-    const bar = new StatusBar(new AccountStore(state), new LabelStore(state, 'claude.labels'), { store: new CodexAccountStore(state), labels: new LabelStore(state, 'codex.labels') });
+    const bar = new StatusBar(new AccountStore(state), new LabelStore(state, 'claude.labels'), { store: new CodexAccountStore(state), labels: new LabelStore(state, 'codex.labels') }, (mode) => mode === 'codex');
     try {
       const text = tooltipText(statusBarItems.at(-1)!.tooltip as MarkdownString);
       assert.doesNotMatch(text, new RegExp(t('common.notLoggedIn')));

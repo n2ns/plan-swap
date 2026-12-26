@@ -170,11 +170,11 @@ type Handler = (msg: FromWebview) => void | Promise<void>;
 const EMPTY_SOURCE: PanelSource = { accounts: () => [], enabled: () => false, pendingDir: () => undefined, watchTargets: () => [] };
 
 /**
- * The single sidebar webview provider hosting both tabs; the constructor already syncs the file watchers.
+ * The single sidebar webview provider hosting the welcome page and product tabs; the constructor already syncs the file watchers.
  *
  * Incoming messages are checked with checkMessage first (malformed ones are logged and dropped). 'ready' pushes the
- * state and delivers a queued focusAdd; 'setTab' only writes the memento (no push); every other message goes to the
- * handler of its mode (dispatch). The document is kept while the view is hidden (retainContextWhenHidden, extension.ts)
+ * state and delivers a queued focusAdd; 'setTab' only writes the memento (no push); dispatch handles installation links and detection
+ * locally and routes vendor actions to the corresponding handler. The document is kept while the view is hidden (retainContextWhenHidden, extension.ts)
  * and sends no second 'ready' when shown again: it still shows the last state then, even while the extension host is
  * stalled, and gets the current one pushed. While hidden no state is built or sent, and the page is told to drop shown
  * API keys ('hidden'). A disposed view clears the ready flag, so a replacement document must send 'ready' before queued
@@ -183,7 +183,7 @@ const EMPTY_SOURCE: PanelSource = { accounts: () => [], enabled: () => false, pe
 export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposable {
   private view?: vscode.WebviewView;
   private readonly handlers: Partial<Record<TabMode, Handler>> = {};
-  // The agy tab's source while the agy CLI is found (setAgySource); without it the state carries no agy tab
+  // The agy tab's source while the CLI or saved accounts exist (setAgySource); without it the state carries no agy tab
   private agySource?: PanelSource;
   private switchedTo?: string;
   // Focus request received before the panel page is ready
@@ -203,6 +203,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     private readonly memento: vscode.Memento,
     // Closed recommendation cards per page (claude.recommendDismissed / codex.recommendDismissed); tests may leave it out
     private readonly dismissals?: { claude: RecommendDismissals; codex: RecommendDismissals },
+    private readonly visibleProduct: (mode: PanelMode) => boolean = () => true,
   ) {
     this.syncWatchers();
   }
@@ -231,10 +232,10 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     return this.view?.visible ?? false;
   }
 
-  /** The tab last clicked (memento 'panel.activeTab'); 'claude' by default, and while the agy tab is not shown. */
+  /** The tab last clicked (memento 'panel.activeTab'); the Webview handles a temporarily missing tab. */
   get activeTab(): TabMode {
     const tab = this.memento.get<TabMode>(ACTIVE_TAB_KEY);
-    return tab === 'codex' || (tab === 'agy' && this.agySource) ? tab : 'claude';
+    return tab === 'codex' || tab === 'agy' ? tab : 'claude';
   }
 
   /** Account rows currently displayed */
@@ -270,6 +271,10 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
 
   /** Focuses the view, then asks the page to open and focus its add input; queued until the page sent 'ready'. */
   focusAdd(mode: TabMode): void {
+    if (mode !== 'agy' && !this.visibleProduct(mode)) {
+      void vscode.window.showInformationMessage(t('panel.installFirst', { product: mode === 'claude' ? 'Claude Code' : 'Codex' }));
+      return;
+    }
     void vscode.commands.executeCommand(`${VIEW_ID}.focus`).then(() => {
       if (this.ready) this.post({ type: 'focusAdd', mode });
       else this.pendingFocusAdd = mode;
@@ -321,10 +326,23 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
   async dispatch(msg: FromWebview): Promise<void> {
     if (!('mode' in msg)) return;
     try {
-      if (msg.type === 'recommendDismiss') {
+      if (msg.type === 'install') {
+        const urls = {
+          claude: 'https://code.claude.com/docs/en/quickstart',
+          codex: 'https://developers.openai.com/codex/cli/',
+          agy: 'https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli',
+        };
+        if (!await vscode.env.openExternal(vscode.Uri.parse(urls[msg.mode]))) {
+          void vscode.window.showWarningMessage(t('panel.installFailed', { url: urls[msg.mode] }));
+        }
+      } else if (msg.type === 'redetect') {
+        await vscode.commands.executeCommand('planswap.refresh');
+        if (!this.hasAgy && !this.visibleProduct('claude') && !this.visibleProduct('codex')) {
+          void vscode.window.showInformationMessage(t('panel.noneDetected'));
+        }
+      } else if (msg.type === 'recommendDismiss') {
         if (msg.mode !== 'agy') await this.dismissRecommendation(msg.mode, msg.dir);
-      }
-      else await this.handlers[msg.mode]?.(msg);
+      } else await this.handlers[msg.mode]?.(msg);
     } catch (err) {
       console.error(`[planswap] panel action ${msg.type} failed:`, err);
       void vscode.window.showErrorMessage(t('panel.actionFailed', { error: err instanceof Error ? err.message : String(err) }));
@@ -372,6 +390,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     this.releaseRecovered(mode, rows);
     const shown = this.recommendation(mode, rows);
     return {
+      hidden: !this.visibleProduct(mode) || undefined,
       enabled: source.enabled(),
       accounts: applySidebarDisplay(rows, display),
       hideEmail: display.email ? undefined : true,
@@ -396,6 +415,7 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
     const display = sidebarDisplay();
     return {
       enabled: true,
+      cliMissing: !source.enabled() || undefined,
       accounts: applySidebarDisplay(source.accounts(), display, true),
       hideEmail: display.email ? undefined : true,
       hideRecommendation: true,
@@ -494,6 +514,8 @@ export class AccountsPanel implements vscode.WebviewViewProvider, vscode.Disposa
 // String fields each message type must carry (besides type and mode); a type missing here is not accepted
 const MESSAGE_FIELDS: Record<FromWebview['type'], readonly string[]> = {
   ready: [],
+  install: [],
+  redetect: [],
   setTab: [],
   switch: ['dir'],
   terminal: ['dir'],

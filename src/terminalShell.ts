@@ -74,7 +74,7 @@ export function hasControlChars(s: string): boolean {
 }
 
 /**
- * Linux: the `env` assignment that appends the folder of an official extension's bundled CLI to PATH in an account
+ * Linux: the `env` assignment that appends the folder of the local or bundled fallback CLI to PATH in an account
  * terminal's command line, so the command falls back to it only when no installed CLI comes earlier. It is expanded by
  * the shell after its rc and profile files ran, so a login profile that resets PATH cannot drop it (bash, zsh and
  * fish 3 all join "$PATH" with colons).

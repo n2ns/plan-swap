@@ -944,7 +944,7 @@ test('the status bar text shows Claude with what is left of its short window; th
     };
     fs.writeFileSync(path.join(tmp.home, '.claude.json'), JSON.stringify(fresh));
     const memento = new MemoryMemento();
-    const bar = new StatusBar(new AccountStore(memento), new LabelStore(memento, 'claude.labels'));
+    const bar = new StatusBar(new AccountStore(memento), new LabelStore(memento, 'claude.labels'), undefined, () => true);
     try {
       bar.setClaudeUsage({ checking: false });
       const item = statusBarItems.at(-1)!;

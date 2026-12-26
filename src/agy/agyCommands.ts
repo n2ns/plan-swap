@@ -1,6 +1,6 @@
 // The agy (Antigravity CLI) tab: its panel source, panel messages, Command Palette commands and usage limits.
 //
-// The tab exists only while the agy CLI is found (findAgy, checked on activation and whenever the window regains
+// Saved accounts keep the tab visible even without the agy CLI (findAgy, checked on activation and whenever the window regains
 // focus). Rows are PlanSwap's saved copies of agy sign-ins (agyAccounts); the current row is the one agy is signed in to
 // now. The live sign-in is read asynchronously (a Keychain or Credential Manager read starts a process) and cached:
 // on activation, on focus, after every action, when the session file that selects agy's unified sign-in appears or goes
@@ -77,7 +77,24 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   const readUsage = deps.readUsage ?? ((cli) => readAgyUsage(cli));
   const readPlan = deps.readPlan ?? readAgyPlan;
   const lifetime = new AbortController();
-  let cli = findCli();
+  let cli: string | undefined;
+  // A prior keyring probe may finish after a later refresh. An old CLI query must not save
+  // a new sign-in once the CLI has disappeared, even when a store read was already queued.
+  let refreshId = 0;
+  let keyringId = 0;
+  let cliRevision = 0;
+  // Capture before a picker or queue wait. Recheck the executable at each mutation boundary,
+  // including when no focus event has reported an uninstall yet.
+  const cliGuard = () => {
+    const revision = cliRevision;
+    return () => {
+      if (lifetime.signal.aborted || revision !== cliRevision || findCli() !== cli) throw new Error(t('agy.cliChanged'));
+    };
+  };
+  const syncAccount = () => {
+    const revision = cliRevision;
+    return accounts.sync(() => !!cli && revision === cliRevision && !lifetime.signal.aborted);
+  };
   let live: LiveState | undefined;
   let blocked: AgyErrorCode | undefined;
   let readError: string | undefined;
@@ -105,7 +122,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
 
   // The account agy is signed in to; none while agy reads a store PlanSwap does not (the Linux keyring), since the file
   // PlanSwap reads may then hold another account
-  const currentName = (): string | undefined => (blocked ? undefined : live?.current);
+  const currentName = (): string | undefined => (blocked || readError ? undefined : live?.current);
 
   const rows = (): AccountView[] => {
     const cache = usageCache();
@@ -122,7 +139,8 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         email: a.email,
         plan: (savedPlan(a) ?? observation?.plan)?.replace(/^Google AI\s+/i, ''),
         loggedIn: true,
-        usageEligible: isCurrent,
+        usageEligible: !!cli && isCurrent,
+        removeBlocked: !live || live.unrecognized || !!blocked || !!readError || undefined,
         isCurrent,
         usage: observation && { windows: observation.windows, checkedAt: observation.checkedAt },
       };
@@ -131,7 +149,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
 
   const source: PanelSource = {
     accounts: rows,
-    enabled: () => true,
+    enabled: () => !!cli,
     pendingDir: () => undefined,
     // agy's token file is watched by this module itself (syncLive), so a change also saves the new sign-in
     watchTargets: () => [],
@@ -143,25 +161,55 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     },
   };
 
-  // Shows or hides the tab as the CLI comes and goes
+  // A distinct source makes the panel refresh when the CLI changes but saved accounts keep the tab visible.
+  const savedSource = { ...source };
   const syncCli = (): void => {
+    const previous = cli;
     cli = findCli();
     void vscode.commands.executeCommand('setContext', 'planswap.agyAvailable', cli !== undefined);
-    panel.setAgySource(cli ? source : undefined);
+    if (previous !== cli) {
+      cliRevision++;
+      refreshId++;
+      keyringId++;
+      live = undefined;
+    }
+    panel.setAgySource(cli ? source : accounts.list().length ? savedSource : undefined);
   };
 
-  // Reads (and saves) agy's sign-in; refreshes the panel when anything shown changed (including a renewed plan name)
+  // A query may read the login again without probing the keyring. Only a newer
+  // keyring check can supersede an earlier one.
+  const checkKeyring = async () => {
+    const id = ++keyringId;
+    let result: AgyErrorCode | undefined;
+    try { result = await store.blocked(); } catch { result = 'keyringUnknown'; }
+    if (id === keyringId) blocked = result;
+    return id === keyringId ? result : 'keyringUnknown' as const;
+  };
+
+  // Include plan changes even when the signed-in account stays the same.
   const syncSnapshot = (): string => JSON.stringify([live, blocked, readError, accounts.list().map((a) => [a.name, a.login.doc.tier_display_name ?? null])]);
-  const syncLive = async (): Promise<void> => {
-    if (!cli) return;
-    const before = syncSnapshot();
+  // Every account read can invalidate the cached identity. Queries check the keyring
+  // separately before starting. Only the newest read may publish its result.
+  const syncLive = async (reason: 'refresh' | 'query' = 'refresh'): Promise<LiveState | undefined> => {
+    const id = ++refreshId;
+    if (!cli && !accounts.list().length) return;
+    const before = reason === 'refresh' ? syncSnapshot() : undefined;
     try {
-      [live, blocked] = await Promise.all([accounts.sync(), store.blocked()]);
-      readError = undefined;
+      const [result] = await Promise.all([syncAccount(), reason === 'refresh' ? checkKeyring() : undefined]);
+      if (id === refreshId) {
+        live = result;
+        readError = undefined;
+      }
+      return result;
     } catch (err) {
-      readError = errorMessage(err);
+      if (id === refreshId) {
+        live = undefined;
+        readError = errorMessage(err);
+      }
+      if (reason === 'query') throw err;
+    } finally {
+      if (before !== undefined && syncSnapshot() !== before) panel.refresh();
     }
-    if (syncSnapshot() !== before) panel.refresh();
   };
 
   // Usage of the signed-in account, kept only when agy was signed in to it before and after the query. An automatic
@@ -194,47 +242,54 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     if (!release) return;
     let pending: Promise<void> | undefined;
     try {
-      if (await store.blocked() || (await accounts.sync()).current !== name || lifetime.signal.aborted) return;
+      if (await checkKeyring() || cli !== binary) return;
+      const before = await syncLive('query');
+      if (before?.current !== name || cli !== binary || lifetime.signal.aborted) return;
       const probe = await readPlan(binary, name, lifetime.signal);
       if (probe.exited) {
         pending = probe.exited;
         waitForQueryExit(pending.then(release).catch(() => undefined));
         return;
       }
-      if (!probe.plan || lifetime.signal.aborted || await store.blocked()) return;
-      live = await accounts.sync();
-      if (live.current === name) return probe.plan;
+      if (!probe.plan || lifetime.signal.aborted || await checkKeyring() || cli !== binary) return;
+      const after = await syncLive('query');
+      if (cli !== binary) return;
+      if (after?.current === name) return probe.plan;
     } finally {
       if (!pending) await release();
     }
   };
 
   const runUsage = async (manual: boolean): Promise<void> => {
+    const binary = cli;
+    if (!binary) return;
     try {
       // A stopped query that has not exited yet: no second agy beside it
       if (queryExit) {
         if (manual) void vscode.window.showWarningMessage(t('agy.usage.stuck'));
         return;
       }
-      const keyring = await store.blocked();
+      const keyring = await checkKeyring();
+      if (cli !== binary) return;
       if (keyring) {
-        blocked = keyring;
         if (manual) void vscode.window.showWarningMessage(agyErrorText(keyring));
         return;
       }
-      const before = await accounts.sync();
-      if (!before.current) {
+      const before = await syncLive('query');
+      if (cli !== binary) return;
+      if (!before?.current) {
         if (manual) void vscode.window.showWarningMessage(t('agy.usage.noAccount'));
         return;
       }
-      const result = await readUsage(cli);
+      const result = await readUsage(binary);
       if (!result.ok && result.reason === 'stuck') {
         waitForQueryExit(result.exited);
         if (manual) void vscode.window.showWarningMessage(t('agy.usage.stuck'));
         return;
       }
-      const after = await accounts.sync();
-      live = after;
+      if (cli !== binary) return;
+      const after = await syncLive('query');
+      if (cli !== binary) return;
       if (!result.ok) {
         if (manual) {
           void vscode.window.showWarningMessage(result.reason === 'failed'
@@ -242,7 +297,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         }
         return;
       }
-      if (after.current !== before.current) {
+      if (after?.current !== before.current) {
         if (manual) void vscode.window.showWarningMessage(t('agy.usage.changed'));
         return;
       }
@@ -254,10 +309,10 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         const plan = tier ?? cache?.[name]?.plan;
         return { ...cache, [name]: plan ? { ...result.usage, plan } : result.usage };
       });
-      if (tier || !cli || switching || lifetime.signal.aborted) return;
+      if (tier || cli !== binary || switching || lifetime.signal.aborted) return;
       panel.refresh();
       // The optional interactive lookup stays inside usageRun, so a switch cannot overlap it.
-      const plan = await queryPlan(cli, name).catch(() => undefined);
+      const plan = await queryPlan(binary, name).catch(() => undefined);
       if (!plan) return;
       await state.updateWith<Record<string, Observation>>(USAGE_KEY, (cache) => {
         const current = cache?.[name];
@@ -279,7 +334,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     if (!last || Date.now() - last.checkedAt > USAGE_STALE_MS || (activation && !last.plan)) void refreshUsage(false);
   };
 
-  const runSwitch = async (a: AgyAccount): Promise<boolean> => {
+  const runSwitch = async (a: AgyAccount, checkCli: () => void): Promise<boolean> => {
     let switched = false;
     try {
       // A running usage query's agy must not renew and write back the previous sign-in after the switch: wait for it,
@@ -294,7 +349,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
       }
       const release = await claimAgySession(state, deps.exitWaitMs ?? 5_000);
       if (!release) throw new AgyError('queryRunning');
-      const result = await accounts.switchTo(a.name).finally(release);
+      const result = await accounts.switchTo(a.name, checkCli).finally(release);
       if (result === 'switched') {
         switched = true;
         void vscode.window.showInformationMessage(t('agy.switched', { label: labelOf(a) }));
@@ -303,16 +358,17 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     } catch (err) {
       void vscode.window.showErrorMessage(t('agy.switchFailed', { error: errorMessage(err) }));
     } finally {
+      syncCli();
       await syncLive();
       panel.refresh();
     }
     return switched;
   };
 
-  const switchTo = async (a: AgyAccount): Promise<void> => {
+  const switchTo = async (a: AgyAccount, checkCli = cliGuard()): Promise<void> => {
     switching++;
     let switched = false;
-    const run = switchChain.then(async () => { switched = await runSwitch(a); });
+    const run = switchChain.then(async () => { switched = await runSwitch(a, checkCli); });
     switchChain = run.catch(() => undefined);
     try {
       await run;
@@ -342,7 +398,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
 
   const remove = async (a: AgyAccount): Promise<void> => {
     try {
-      await accounts.remove(a.name);
+      await accounts.remove(a.name, cliGuard());
       await labels.remove(a.name);
       await state.updateWith<Record<string, Observation>>(USAGE_KEY, (cache) => {
         const next = { ...(cache ?? {}) };
@@ -353,6 +409,8 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     } catch (err) {
       void vscode.window.showErrorMessage(t('agy.removeFailed', { error: errorMessage(err) }));
     } finally {
+      syncCli();
+      await syncLive();
       panel.refresh();
     }
   };
@@ -374,6 +432,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
   };
 
   panel.setHandler(MODE, async (msg: FromWebview) => {
+    if (!cli && (msg.type === 'switch' || msg.type === 'terminal' || (msg.type === 'tool' && !GENERIC_TOOLS.includes(msg.tool)))) return;
     switch (msg.type) {
       case 'switch': {
         const a = find(msg.dir);
@@ -445,6 +504,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
     }),
     vscode.commands.registerCommand('planswap.agy.switchAccount', async () => {
       if (!cli) return;
+      const checkCli = cliGuard();
       await syncLive();
       const items = ordered().filter((a) => a.name !== currentName()).map((a) => ({ label: labelOf(a), description: a.email, account: a }));
       if (!items.length) {
@@ -452,7 +512,7 @@ export function registerAgy(deps: AgyDeps): vscode.Disposable[] {
         return;
       }
       const picked = await vscode.window.showQuickPick(items, { placeHolder: t('agy.switchPlaceholder') });
-      if (picked) await switchTo(picked.account);
+      if (picked) await switchTo(picked.account, checkCli);
     }),
     vscode.commands.registerCommand('planswap.agy.refreshUsage', () => (cli ? refreshUsage(true) : undefined)),
     vscode.commands.registerCommand('planswap.agy.signIn', () => (cli ? signIn() : undefined)),

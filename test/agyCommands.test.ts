@@ -62,11 +62,10 @@ afterEach(() => { for (const d of disposables) d.dispose(); disposables = []; })
 after(() => tmp.restore());
 
 function start(options: { cli?: string; exitWaitMs?: number; provideRefresh?: (refresh: () => Promise<void>) => void } = { cli: '/opt/agy' }): AgyAccounts {
-  const { cli } = options;
   const accounts = new AgyAccounts(store, agyAccountsRoot(tmp.home));
   disposables = registerAgy({
     panel: panel as unknown as AccountsPanel, state, labels: new LabelStore(state, 'agy.labels'), runGenericTool: async () => undefined,
-    store, accounts, readPlan: (...args) => readPlan(...args), findCli: () => cli, readUsage: (c) => usage(c), exitWaitMs: options.exitWaitMs, provideRefresh: options.provideRefresh,
+    store, accounts, readPlan: (...args) => readPlan(...args), findCli: () => options.cli, readUsage: (c) => usage(c), exitWaitMs: options.exitWaitMs, provideRefresh: options.provideRefresh,
   });
   return accounts;
 }
@@ -76,6 +75,172 @@ const fullUsage = (usedPercent: number): AgyUsageResult => ({ ok: true, usage: {
 describe('agy tab', () => {
   test('no agy CLI: no tab', () => {
     start({});
+    assert.equal(panel.source, undefined);
+  });
+
+  test('without the CLI, identify the current copy without importing a new sign-in', async () => {
+    store.value = JSON.stringify(doc('work@example.com', 'r'));
+    const saved = new AgyAccounts(store, agyAccountsRoot(tmp.home));
+    await saved.sync();
+    let refresh!: () => Promise<void>;
+    start({ provideRefresh: (fn) => { refresh = fn; } });
+    assert.equal(panel.rows()[0].removeBlocked, true);
+    await settle();
+    const [row] = panel.rows();
+    assert.equal(row.isCurrent, true);
+    assert.equal(row.usageEligible, false);
+    store.value = JSON.stringify(doc('other@example.com', 'r2'));
+    await refresh();
+    assert.equal(panel.rows()[0].isCurrent, false);
+    assert.equal(saved.list().length, 1);
+    store.value = JSON.stringify(doc('work@example.com', 'r'));
+    await panel.handler!({ type: 'remove', mode: 'agy', dir: row.dir });
+    assert.equal(saved.list().length, 1, 'recheck the live account even for a stale click');
+    store.value = JSON.stringify(doc('other@example.com', 'r2'));
+    await refresh();
+    await panel.handler!({ type: 'remove', mode: 'agy', dir: row.dir });
+    assert.equal(saved.list().length, 0);
+  });
+
+  test('an earlier store check cannot replace the current saved copy after a newer refresh', async () => {
+    const saved = new AgyAccounts(store, agyAccountsRoot(tmp.home));
+    for (const name of ['a', 'b']) {
+      store.value = JSON.stringify(doc(name + '@example.com', name));
+      await saved.sync();
+    }
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let first = true;
+    store.blocked = async () => {
+      if (first) { first = false; await pending; }
+      return undefined;
+    };
+    let refresh!: () => Promise<void>;
+    start({ provideRefresh: (fn) => { refresh = fn; } });
+    await settle();
+    store.value = JSON.stringify(doc('a@example.com', 'a'));
+    await refresh();
+    release();
+    await settle();
+    assert.equal(panel.rows().find((row) => row.isCurrent)?.label, 'a');
+  });
+
+  test('a pending usage query cannot import a new sign-in after the CLI disappears', async () => {
+    let refresh!: () => Promise<void>;
+    const options = { cli: '/opt/agy' as string | undefined, provideRefresh: (fn: () => Promise<void>) => { refresh = fn; } };
+    const saved = start(options);
+    await settle();
+    store.value = JSON.stringify(doc('a@example.com', 'a'));
+    let release!: () => void;
+    usage = () => new Promise((resolve) => { release = () => resolve(fullUsage(5)); });
+    const pending = panel.handler!({ type: 'tool', mode: 'agy', tool: 'refreshUsage' });
+    await settle();
+    options.cli = undefined;
+    await refresh();
+    store.value = JSON.stringify(doc('b@example.com', 'b'));
+    release();
+    await pending;
+    assert.equal(saved.list().length, 1);
+  });
+
+  async function twoAccounts() {
+    const saved = new AgyAccounts(store, agyAccountsRoot(tmp.home));
+    for (const name of ['b', 'a']) {
+      store.value = JSON.stringify(doc(name + '@example.com', name));
+      await saved.sync();
+    }
+    let refresh!: () => Promise<void>;
+    const options = { cli: '/opt/agy' as string | undefined, provideRefresh: (fn: () => Promise<void>) => { refresh = fn; } };
+    start(options);
+    await settle();
+    await settle();
+    return { saved, options, refresh, target: panel.rows().find((row) => row.label === 'b')! };
+  }
+
+  test('a switch picker cannot outlive the detected CLI', async (ctx) => {
+    const { options, refresh } = await twoAccounts();
+    const write = ctx.mock.method(store, 'write');
+    ctx.mock.method(vscode.window, 'showQuickPick', async (items: unknown[]) => {
+      options.cli = undefined;
+      await refresh();
+      return items[0];
+    });
+    await stubCommands.registered['planswap.agy.switchAccount']();
+    assert.equal(write.mock.callCount(), 0);
+  });
+
+  test('a usage read cannot supersede a pending keyring check', async () => {
+    const { refresh } = await twoAccounts();
+    let finishUsage!: () => void;
+    usage = () => new Promise((resolve) => { finishUsage = () => resolve({ ok: false, reason: 'timeout' }); });
+    const query = panel.handler!({ type: 'tool', mode: 'agy', tool: 'refreshUsage' });
+    await settle();
+    let finishCheck!: () => void;
+    store.blocked = () => new Promise((resolve) => { finishCheck = () => resolve('linuxKeyring'); });
+    const pending = refresh();
+    await settle();
+    finishUsage();
+    await query;
+    finishCheck();
+    await pending;
+    assert.ok(panel.rows().every((row) => !row.isCurrent && row.removeBlocked));
+    assert.ok(panel.source?.notice?.());
+  });
+
+  test('a switch rechecks the CLI after reading the destination store', async (ctx) => {
+    const { options, target } = await twoAccounts();
+    const write = ctx.mock.method(store, 'write');
+    store.read = async (destination?: unknown) => {
+      if (destination) options.cli = undefined;
+      return store.value;
+    };
+    await panel.handler!({ type: 'switch', mode: 'agy', dir: target.dir });
+    assert.equal(write.mock.callCount(), 0);
+  });
+
+  test('removal cannot import a sign-in or delete a copy after CLI loss during the read', async () => {
+    const { saved, options, refresh, target } = await twoAccounts();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    store.read = async () => { await pending; return JSON.stringify(doc('c@example.com', 'c')); };
+    const removal = panel.handler!({ type: 'remove', mode: 'agy', dir: target.dir });
+    await settle();
+    options.cli = undefined;
+    store.blocked = async () => 'linuxKeyring';
+    const sync = refresh();
+    release();
+    await Promise.all([removal, sync]);
+    assert.deepEqual(saved.list().map((a) => a.email).sort(), ['a@example.com', 'b@example.com']);
+  });
+
+  test('a failed sign-in read clears the current row and rejects stale terminal clicks until recovery', async (ctx) => {
+    const { refresh } = await twoAccounts();
+    const current = panel.rows().find((row) => row.isCurrent)!;
+    const terminal = ctx.mock.method(window, 'createTerminal');
+    const read = store.read;
+    store.read = async () => { throw new Error('read failed'); };
+    await refresh();
+    await panel.handler!({ type: 'terminal', mode: 'agy', dir: current.dir });
+    assert.equal(terminal.mock.callCount(), 0);
+    assert.ok(panel.rows().every((row) => !row.isCurrent && !row.usageEligible && row.removeBlocked));
+    store.read = read;
+    await refresh();
+    assert.equal(panel.rows().find((row) => row.isCurrent)?.dir, current.dir);
+    store.read = async () => { throw new Error('usage read failed'); };
+    await panel.handler!({ type: 'tool', mode: 'agy', tool: 'refreshUsage' });
+    assert.ok(panel.rows().every((row) => !row.isCurrent && !row.usageEligible && row.removeBlocked));
+  });
+
+  test('saved accounts remain manageable without a CLI until the last copy is removed', async () => {
+    store.value = JSON.stringify(doc('work@example.com', 'r'));
+    await new AgyAccounts(store, agyAccountsRoot(tmp.home)).sync();
+    store.value = undefined;
+    start({});
+    assert.equal(panel.source?.enabled(), false);
+    const [{ dir }] = panel.rows();
+    await panel.handler!({ type: 'switch', mode: 'agy', dir });
+    assert.equal(store.value, undefined);
+    await panel.handler!({ type: 'remove', mode: 'agy', dir });
     assert.equal(panel.source, undefined);
   });
 
@@ -181,6 +346,7 @@ describe('review fixes', () => {
 
   test('a switch during a running usage query waits for it and then queries the new account', async () => {
     const accounts = start();
+    await settle(); // Finish activation on an empty store so only the explicit query competes with the switch.
     store.value = JSON.stringify(doc('b@example.com', 'rb'));
     await accounts.sync();
     store.value = JSON.stringify(doc('a@example.com', 'ra'));

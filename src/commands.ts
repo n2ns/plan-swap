@@ -72,7 +72,7 @@ export interface Deps {
   tools: ToolDeps;
   // Root of the process tree for the busy checks; tests pass a fake, product code leaves the default /proc
   procRoot?: string;
-  // The Claude extension's bundled CLI (findBundledClaude), the account terminals' fallback when `claude` is not on PATH
+  // Fallback for terminals and logout when PATH has no claude: local installation, then the official extension.
   bundledClaude?: () => string | undefined;
   // Receives this module's "account terminal open" check, so the toolbar's Re-link can treat such an account as busy
   provideTerminalCheck?: (check: TerminalCheck) => void;
@@ -80,8 +80,8 @@ export interface Deps {
   modelCache?: ClaudeModelCache;
   // macOS sign-out before a delete; default logoutClaude with the setting variables and bundledClaude. Tests pass a fake
   logoutClaude?: (dir: string) => Promise<ClaudeLogoutResult>;
-  // agy-side refresh callback (CLI check + live sign-in sync); planswap.refresh invokes it when present
-  refreshAgy?: () => Promise<void>;
+  // Tool detection and agy sign-in sync; planswap.refresh invokes it when present
+  refreshTools?: () => Promise<void>;
 }
 
 /**
@@ -114,7 +114,7 @@ export interface Deps {
  *   refreshes the panel. The mark is cleared with the account (remove, or a pruned directory on sync).
  * - reorder: the rows that resolve to registered accounts, in the order sent, become the stored order (store.setOrder);
  *   the external row and unknown directories are skipped; then the panel is refreshed.
- * - Terminals: on Linux a folder with a control character is refused; the bundled CLI's folder is appended
+ * - Terminals: on Linux a folder with a control character is refused; the fallback CLI's folder is appended
  *   to the terminal's PATH (windowsAccountEnv / linuxClaudeCommand), so `claude` still starts without an installed CLI; closing a PlanSwap terminal refreshes
  *   the UI and warns when a still-registered named account is still signed out.
  * - planswap.refresh re-syncs both stores with the disk and refreshes the panel and status bar.
@@ -703,7 +703,7 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
     vscode.commands.registerCommand('planswap.refresh', async () => {
       await store.syncWithDisk(labels, exclusions);
       if (codex) await codex.store.syncWithDisk(codex.labels, codex.exclusions);
-      await deps.refreshAgy?.();
+      await deps.refreshTools?.();
       refreshUi();
     }),
     vscode.window.onDidCloseTerminal((terminal) => {
@@ -742,7 +742,7 @@ export function validateName(name: string, store: AccountStore, labels: LabelSto
 /**
  * Linux: the command line of a Claude account terminal: `env CLAUDE_CONFIG_DIR='<dir>'`, or `env -u CLAUDE_CONFIG_DIR`
  * without a folder (the default account when the host has none), so an export in rc files cannot redirect the account;
- * plus bundledPathAssignment when the Claude extension bundles a CLI.
+ * plus bundledPathAssignment when a fallback CLI is available.
  */
 export function linuxClaudeCommand(dir: string | undefined, bundled: string | undefined): string {
   const home = dir === undefined ? '-u CLAUDE_CONFIG_DIR' : `CLAUDE_CONFIG_DIR=${shQuote(dir)}`;

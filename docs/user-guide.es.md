@@ -32,7 +32,7 @@ Necesitas:
 
 - Un editor compatible con VS Code 1.107+ (VS Code, Antigravity IDE o VSCodium). PlanSwap funciona en una ventana remota de WSL, en Windows nativo, en macOS, en un escritorio Linux local o en otra ventana remota.
 - PlanSwap y la extensión oficial de Claude Code o de Codex (o ambas) instaladas donde se ejecuta esa ventana.
-- Opcional: el comando `claude` y/o `codex` en el PATH de ese entorno. Si el comando no está disponible, el inicio de sesión desde el terminal y las consultas de uso utilizan la CLI incluida en la extensión oficial correspondiente.
+- Para iniciar sesión desde el terminal y consultar el uso, PlanSwap busca `claude` y `codex` en PATH, luego en `~/.local/bin` en Linux, WSL y macOS y, por último, en la extensión oficial correspondiente.
 - Para cambiar de cuenta de Codex en WSL y Linux: Bash como shell de inicio de sesión; en macOS: zsh o bash.
 - Para cambiar de cuenta de Codex en una ventana WSL de VS Code o VSCodium: la extensión que conecta la ventana lee el bloque de PlanSwap en el `server-env-setup` de ese editor antes de iniciar su servidor WSL. VS Code usa Remote - WSL de Microsoft; VSCodium necesita la extensión [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) (`n2ns.wsl-remote`).
 
@@ -40,7 +40,9 @@ Consulta las [instrucciones de instalación](../README.md#install) y los [editor
 
 ## Orientarte en la barra lateral
 
-Haz clic en **PlanSwap** en la barra de actividad y elige la pestaña **Claude** o **Codex**.
+Abre **PlanSwap** en la barra de actividad. Claude y Codex aparecen al detectar su CLI o extensión oficial. Para agy se busca la CLI. Las pestañas con cuentas guardadas se conservan al desinstalar la herramienta. La barra de estado refleja las pestañas visibles de Claude y Codex y tus ajustes.
+
+Si no hay pestañas, elige **Instalar** para abrir las instrucciones oficiales. La detección se repite al volver al editor o al pulsar **Volver a detectar**.
 
 - **Cuenta predeterminada:** tu configuración existente, normalmente `~/.claude` o `~/.codex`. En Windows, `~` es tu perfil de usuario de Windows; en WSL, tu directorio personal dentro de esa distribución. Si el editor ya define `CLAUDE_CONFIG_DIR`, el directorio predeterminado de Claude lo sigue.
 - **Cuentas con nombre:** cuentas como `work` o `personal`, cada una en su propio directorio, por ejemplo `~/.claude-work` o `~/.codex-work`.

@@ -10,6 +10,8 @@ import { RecommendDismissals, RecommendExclusions } from './recommend';
 import { usageColorsChanged } from './usageSettings';
 import { setClaudeSettingEnv } from './paths';
 import { ensureCodexLinks, isSharedCodexAccount } from './codex/codexShare';
+import { productVisibility } from './productVisibility';
+import { findCli, localCli } from './findCli';
 import { StatusBar } from './statusBar';
 import { registerCommands } from './commands';
 import { affectsSetting, settingEnvNames } from './claudeSettings';
@@ -132,17 +134,21 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     console.error('[planswap] Codex initialization failed:', err);
   }
 
-  const statusBar = new StatusBar(store, claudeLabels, codex);
+  const products = productVisibility(store, codex?.store);
+  const detect = () => products.detect((mode) =>
+    !!vscode.extensions.getExtension(mode === 'claude' ? CLAUDE_EXTENSION_ID : CODEX_EXTENSION_ID) || !!findCli(mode));
+  detect();
+  const statusBar = new StatusBar(store, claudeLabels, codex, products.visible);
 
   const version = String(ctx.extension.packageJSON.version ?? '0');
-  // The official extensions' bundled binaries answer usage queries (and start account terminals) when the CLI is not on PATH
+  // Usage queries and terminals prefer PATH, then the per-user installation, then the official extension.
   const bundledCodex = (): string | undefined => {
     const ext = vscode.extensions.getExtension(CODEX_EXTENSION_ID);
-    return ext && findBundledCodex(ext.extensionPath);
+    return localCli('codex') ?? (ext && findBundledCodex(ext.extensionPath));
   };
   const bundledClaude = (): string | undefined => {
     const ext = vscode.extensions.getExtension(CLAUDE_EXTENSION_ID);
-    return ext && findBundledClaude(ext.extensionPath);
+    return localCli('claude') ?? (ext && findBundledClaude(ext.extensionPath));
   };
   // Usage limits of both products (usageOrchestration.ts): the queues, monitors, background checks, notices, timers
   // and manual refresh commands of this window. The panel is created below; the orchestration reaches it only later
@@ -195,7 +201,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   checkLinks();
 
   const panel = new AccountsPanel(ctx.extensionUri, { claude: claudePanelSource(store, claudeLabels, claudeExclusions, usageOrchestration.subscriptionState, claudeModelCache), codex: codexSource }, ctx.globalState,
-    { claude: new RecommendDismissals(state, 'claude.recommendDismissed'), codex: new RecommendDismissals(state, 'codex.recommendDismissed') });
+    { claude: new RecommendDismissals(state, 'claude.recommendDismissed'), codex: new RecommendDismissals(state, 'codex.recommendDismissed') }, products.visible);
   // Model lists that need no key load in the background after activation, so the API card forms offer them at once
   void modelCache.refreshPublic().then((changed) => { if (changed) panel.refresh(); }).catch(() => undefined);
   void claudeModelCache.refreshPublic().then((changed) => { if (changed) panel.refresh(); }).catch(() => undefined);
@@ -211,7 +217,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     }
   }
 
-  // The agy tab (shown only while the agy CLI is found); a failure here only loses that tab
+  // The agy tab (CLI or saved accounts); a failure here only loses that tab
   let refreshAgy: (() => Promise<void>) | undefined;
   try {
     ctx.subscriptions.push(...registerAgy({ panel, state, labels: new LabelStore(state, 'agy.labels'), runGenericTool: (tool) => runTool('claude', tool, tools), provideRefresh: (fn) => { refreshAgy = fn; } }));
@@ -226,7 +232,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.window.registerWebviewViewProvider(VIEW_ID, panel, { webviewOptions: { retainContextWhenHidden: true } }),
     statusBar,
     ...registerCommands({ store, panel, statusBar, labels: claudeLabels, exclusions: claudeExclusions, codex, tools, modelCache: claudeModelCache, checkSubscription: usageOrchestration.checkSubscription,
-      bundledClaude, provideTerminalCheck: (check) => { terminalChecks.claude = check; }, refreshAgy: () => refreshAgy?.() ?? Promise.resolve() }),
+      bundledClaude, provideTerminalCheck: (check) => { terminalChecks.claude = check; }, refreshTools: async () => { detect(); await refreshAgy?.(); } }),
     ...(codex
       ? registerCodexCommands({ store: codex.store, panel, labels: codexLabels, exclusions: codexExclusions, tools, bundledCodex, modelCache, provideTerminalCheck: (check) => { terminalChecks.codex = check; } })
       : []),
@@ -240,8 +246,10 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       usageOrchestration.onAccountInfoChanged();
     }),
     usageOrchestration,
+    vscode.extensions.onDidChange(() => { if (detect()) panel.refresh(); }),
     vscode.window.onDidChangeWindowState((e) => {
       if (!e.focused) return;
+      if (detect()) panel.refresh();
       usageOrchestration.checkUsage();
       checkLinks();
     }),

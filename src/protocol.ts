@@ -5,7 +5,7 @@ import type { Locale } from './i18n';
 
 export type AccountKind = 'default' | 'named' | 'external';
 export type PanelMode = 'claude' | 'codex';
-// Every sidebar tab: the two account vendors plus the Antigravity CLI (agy) tab, which exists only while the agy CLI is found
+// Every sidebar tab: the two account vendors plus the Antigravity CLI (agy) tab
 export type TabMode = PanelMode | 'agy';
 // Setting planswap.usageDisplay: usage bars and percentages show what is left (the default) or what is used
 export type UsageDisplay = 'remaining' | 'used';
@@ -28,6 +28,8 @@ export interface AccountView {
   // For display, formatted plan type (e.g. "Ultra", "Plus", "API key")
   plan?: string;
   loggedIn: boolean;
+  // Saved agy copies: the live account has not yet been identified safely.
+  removeBlocked?: boolean;
   // API cards (Codex and Claude): configuration status only, never a credential or a live connectivity/model
   // observation: the service label ("DeepSeek API", "OpenRouter API", or the localized custom label), the service id
   // (ApiServiceView.id), the endpoint and its host (non-DeepSeek cards) and whether a key is saved, for the edit form
@@ -71,6 +73,10 @@ export type EditorContext = 'local' | 'wsl' | 'remote';
 export interface RestartInfo { context: EditorContext; auto: boolean; userEnv?: boolean; shellFile?: boolean }
 
 export interface TabState {
+  // Hidden tabs keep their forms across installation changes.
+  hidden?: boolean;
+  // Saved agy accounts remain manageable without running the CLI.
+  cliMissing?: boolean;
   // false when codex is not enabled (always true for claude)
   enabled: boolean;
   accounts: AccountView[];
@@ -124,7 +130,7 @@ export interface PanelState {
   locale: Locale;
   claude: TabState;
   codex: TabState;
-  // Absent while no agy CLI is found: the page then shows no agy tab
+  // Absent without the CLI or saved agy accounts: the page then shows no agy tab
   agy?: TabState;
   // Setting planswap.usageDisplay; absent means 'remaining'
   usageDisplay?: UsageDisplay;
@@ -156,6 +162,7 @@ export type ToWebview =
 // Every message except 'ready' carries the page's mode; the host dispatches by it
 export type FromWebview =
   | { type: 'ready' }
+  | { type: 'install' | 'redetect'; mode: TabMode }
   // The user clicked a tab; the host remembers it
   | { type: 'setTab'; mode: TabMode }
   | { type: 'switch'; mode: TabMode; dir: string }

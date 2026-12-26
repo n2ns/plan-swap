@@ -71,7 +71,7 @@ export interface CodexDeps {
   exclusions?: RecommendExclusions;
   // Passed to runTool for Codex page tool messages
   tools: ToolDeps;
-  // The Codex extension's bundled CLI (findBundledCodex), the account terminals' fallback when `codex` is not on PATH
+  // Fallback for terminals when PATH has no codex: local installation, then the official extension.
   bundledCodex?: () => string | undefined;
   // Model lists of the API card services (codex.modelCache); a list a form loads for a preset is stored there
   modelCache?: ModelCache;
@@ -84,8 +84,7 @@ export interface CodexDeps {
 
 /**
  * Linux: the command line of a Codex account terminal: `env CODEX_HOME='<dir>'` for a named account, `env -u CODEX_HOME`
- * for the default one (the rc block re-exports CODEX_HOME), plus bundledPathAssignment when the Codex extension bundles
- * a CLI.
+ * for the default one (the rc block re-exports CODEX_HOME), plus bundledPathAssignment when a fallback CLI is available.
  */
 export function linuxCodexCommand(dir: string | undefined, bundled: string | undefined): string {
   const home = dir === undefined ? '-u CODEX_HOME' : `CODEX_HOME=${shQuote(dir)}`;
@@ -341,7 +340,7 @@ export function codexPanelSource(store: CodexAccountStore, labels: LabelStore, h
  *   apply to its final link repair).
  * - remove: one blocked() guard for effective, selected and busy, before the flow and after every modal, including
  *   right before deleteCodexDir; a successful deletion calls store.unignore.
- * - terminal: a non-default Linux account whose dir has a C0 or DEL control character is refused; the bundled CLI's
+ * - terminal: a non-default Linux account whose dir has a C0 or DEL control character is refused; the fallback CLI's
  *   folder is appended to the terminal's PATH (windowsAccountEnv / linuxCodexCommand); a sign-in terminal
  *   shows the account login tip. Tool messages go through runTool('codex', …).
  */

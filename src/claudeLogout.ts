@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { runClaudeCli, type ClaudeQueryOptions } from './claudeUsage';
 
-/** cliMissing: no `claude` on PATH and no bundled CLI; timeout: the run exceeded the timeout; failed: a non-zero exit,
+/** cliMissing: no `claude` on PATH and no fallback CLI; timeout: the run exceeded the timeout; failed: a non-zero exit,
  *  a signal, a spawn error or cancellation, with a short detail that never contains CLI output. */
 export type ClaudeLogoutResult = { ok: true } | { ok: false; reason: 'cliMissing' | 'timeout' | 'failed'; detail?: string };
 
@@ -17,7 +17,7 @@ export const LOGOUT_TIMEOUT_MS = 30_000;
  * Runs `claude auth logout` for a non-default account with CLAUDE_CONFIG_DIR=path.resolve(dir), the exact string
  * setConfigDir writes and from which Claude Code derives the account's Keychain item, over process.env plus
  * options.env (the setting variables). The CLI is resolved as for the usage query (runClaudeCli: PATH `claude`, then
- * options.fallback, the bundled CLI); the run shares options.timeoutMs (default LOGOUT_TIMEOUT_MS) and options.signal.
+ * options.fallback, the local or bundled CLI); the run shares options.timeoutMs (default LOGOUT_TIMEOUT_MS) and options.signal.
  * Every stdio stream is ignored, so no output is ever read. failed's detail is the spawn error message (truncated),
  * 'exit code <n>' or 'signal <name>'. Callers never pass the default account.
  */

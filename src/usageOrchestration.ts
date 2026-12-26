@@ -108,7 +108,7 @@ export interface UsageDeps {
   /** Re-renders the sidebar; the panel exists only after the orchestration (it needs subscriptionState), so this is
    *  called only from queries, timers and commands, never while the orchestration is created */
   refreshPanel(): void;
-  /** The official extensions' bundled CLIs, the fallbacks when `claude` / `codex` are not on PATH */
+  /** Fallbacks after PATH: the per-user CLI, then the official extension's bundled binary. */
   bundledClaude(): string | undefined;
   bundledCodex(): string | undefined;
 }

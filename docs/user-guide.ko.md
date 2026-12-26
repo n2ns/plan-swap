@@ -32,7 +32,7 @@ Claude 계정 옆의 경고 아이콘은 구독 접근이 거부되었음을 뜻
 
 - VS Code 1.107 이상과 호환되는 편집기(VS Code, Antigravity IDE 또는 VSCodium). PlanSwap은 WSL 원격 창, 네이티브 Windows, macOS, 로컬 Linux 데스크톱 또는 기타 원격 창에서 실행됩니다.
 - 해당 창이 실행되는 환경에 설치된 PlanSwap과 공식 Claude Code 확장 및/또는 Codex 확장.
-- 선택 사항: 그 환경의 PATH에 있는 `claude` 및/또는 `codex` 명령. 명령을 사용할 수 없으면 터미널에서의 로그인과 사용량 확인에 해당 공식 확장에 포함된 CLI를 사용합니다.
+- 터미널 로그인과 사용량 확인 시 먼저 PATH에서 `claude`와 `codex`를 찾고, Linux, WSL, macOS에서는 `~/.local/bin`도 확인합니다. 찾지 못하면 해당 공식 확장에 포함된 CLI를 사용합니다.
 - WSL과 Linux에서 Codex를 전환하려면: 로그인 셸이 Bash여야 합니다. macOS에서는: zsh 또는 bash여야 합니다.
 - VS Code 또는 VSCodium의 WSL 창에서 Codex를 전환하려면: 창을 연결하는 확장이 WSL 서버가 시작되기 전에 해당 편집기의 `server-env-setup`에 있는 PlanSwap 블록을 읽습니다. VS Code는 Microsoft의 Remote - WSL을 사용하며, VSCodium에는 [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) 확장(`n2ns.wsl-remote`)이 필요합니다.
 
@@ -40,7 +40,9 @@ Claude 계정 옆의 경고 아이콘은 구독 접근이 거부되었음을 뜻
 
 ## 사이드바 살펴보기
 
-작업 막대에서 **PlanSwap**을 클릭한 다음 **Claude** 또는 **Codex** 탭을 선택합니다.
+작업 막대에서 **PlanSwap**을 엽니다. Claude와 Codex는 CLI 또는 공식 확장이 감지되면 표시되고, agy는 CLI가 감지되면 표시됩니다. 저장된 계정이 있으면 도구를 제거해도 탭이 유지됩니다. 상태 표시줄에는 표시 중인 Claude 및 Codex 탭과 표시 설정이 반영됩니다.
+
+탭이 없으면 **설치**를 눌러 공식 설치 안내를 엽니다. 편집기로 돌아가면 자동으로 다시 확인합니다. **다시 확인**을 눌러도 됩니다.
 
 - **기본 계정:** 기존 구성으로, 일반적으로 `~/.claude` 또는 `~/.codex`입니다. Windows에서 `~`는 Windows 사용자 프로필을, WSL에서는 해당 배포판 안의 홈 디렉터리를 뜻합니다. 편집기에서 이미 `CLAUDE_CONFIG_DIR`을 설정했다면 Claude의 기본 디렉터리는 그 값을 따릅니다.
 - **이름 있는 계정:** `work`나 `personal` 같은 계정으로, 각각 `~/.claude-work` 또는 `~/.codex-work`처럼 자체 디렉터리를 사용합니다.

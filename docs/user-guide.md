@@ -32,7 +32,7 @@ You need:
 
 - A VS Code 1.107+ compatible editor (VS Code, Antigravity IDE or VSCodium). PlanSwap runs in a WSL remote window, on native Windows, on macOS, on a local Linux desktop or in another remote window.
 - PlanSwap and the official Claude Code and/or Codex extension installed where that window runs.
-- Optional: the `claude` and/or `codex` command on the PATH there. When the command is unavailable, signing in from the terminal and usage checks use the CLI bundled with the corresponding official extension.
+- Terminal sign-in and usage checks look for `claude` and `codex` on PATH, then in `~/.local/bin` on Linux, WSL and macOS, then in the corresponding official extension.
 - For Codex switching on WSL and Linux: Bash as your login shell; on macOS: zsh or bash.
 - For Codex switching in a VS Code or VSCodium WSL window: the extension that connects the window reads the PlanSwap block in that editor's `server-env-setup` before its WSL server starts. VS Code uses Microsoft's Remote - WSL; VSCodium needs the [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) extension (`n2ns.wsl-remote`).
 
@@ -40,7 +40,9 @@ See the [installation instructions](../README.md#install) and [supported editors
 
 ## Find your way around the sidebar
 
-Click **PlanSwap** in the activity bar, then choose the **Claude** or **Codex** tab.
+Open **PlanSwap** in the activity bar. Claude and Codex appear when their CLI or official extension is detected. For agy, PlanSwap looks for the CLI. Saved accounts keep their tab visible even after uninstalling a tool. The status bar follows the visible Claude and Codex tabs and your display settings.
+
+If no tabs appear, choose **Install** to open the official instructions. Return to the editor for automatic detection or click **Check again**.
 
 - **Default account:** your existing configuration, normally `~/.claude` or `~/.codex`. On Windows, `~` means your Windows user profile; in WSL, it means your home directory inside that distribution. If the editor already sets `CLAUDE_CONFIG_DIR`, Claude's default directory follows it.
 - **Named accounts:** accounts such as `work` or `personal`, each in its own directory, for example `~/.claude-work` or `~/.codex-work`.

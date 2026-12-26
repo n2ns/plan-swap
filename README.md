@@ -35,7 +35,7 @@ See how much is left on each Claude Code and Codex subscription account you own 
 
 ### Manage your accounts
 
-- **One sidebar, one tab per tool**: Claude and Codex accounts side by side, each with its email and plan, plus an **agy** tab for the Antigravity CLI's Google accounts while `agy` is installed ([guide](docs/user-guide.md#switch-antigravity-cli-agy-accounts)).
+- **One sidebar, one tab per tool**: tabs appear for detected tools and saved accounts. A fresh setup offers installation links for Claude Code, Codex and Antigravity CLI ([guide](docs/user-guide.md#switch-antigravity-cli-agy-accounts)).
 - **Your own order**: drag the cards into the order you want (the current account stays first); it is kept for every editor on the same machine or WSL distribution.
 - **Stay signed in everywhere**: sign in once per account, then switch with one click.
 - **Linked or independent accounts**: share the default account's setup and history, or keep them separate.
@@ -49,7 +49,7 @@ Every setting is listed in the [user guide](docs/user-guide.md#change-language-a
 
 - A VS Code 1.107+ compatible editor: VS Code, Antigravity IDE or VSCodium, in a WSL remote window, on native Windows, on macOS, on a local Linux desktop or in another remote window. The minimum stays at 1.107 for compatibility with Antigravity IDE.
 - The official Claude Code and/or Codex extension installed where the window runs.
-- Optional: the `claude` and/or `codex` command on the PATH there. Without it, terminal sign-in and usage checks use the CLI bundled with the corresponding official extension.
+- Terminal sign-in and usage checks look for `claude` and `codex` on PATH, then in `~/.local/bin` on Linux, WSL and macOS, then in the corresponding official extension.
 - For Codex switching on WSL and Linux: Bash as the login shell; on macOS: zsh or bash.
 - For Codex switching in a VS Code or VSCodium WSL window: the extension that connects the window reads the PlanSwap block in that editor's `server-env-setup` before its WSL server starts, so each editor keeps its own Codex selection. VS Code uses Microsoft's Remote - WSL; VSCodium needs the [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) extension (`n2ns.wsl-remote`).
 

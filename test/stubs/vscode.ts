@@ -177,7 +177,7 @@ export class RelativePattern {
   constructor(public readonly base: unknown, public readonly pattern: string) {}
 }
 /** No other extension is installed */
-export const extensions = { getExtension(_id: string): undefined { return undefined; } };
+export const extensions = { onDidChange(_listener: unknown) { return { dispose() {} }; }, getExtension(_id: string): undefined { return undefined; } };
 export const commands = {
   /** Handlers by command id, as registered by the last registerCommand call for that id */
   registered: {} as Record<string, (...args: unknown[]) => Promise<void>>,

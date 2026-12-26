@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The sidebar shows detected tools and tools with saved accounts. With none, it offers installation links and **Check again**. The status bar follows the visible Claude and Codex tabs and your display settings.
+
+### Fixed
+
+- Pending agy switches and removals are cancelled if the detected CLI changes. A failed sign-in check clears the previous account’s current marker and terminal action.
+- Claude and Codex can use the CLI detected in `~/.local/bin` even when that directory is missing from PATH.
+- A macOS credential store preference alone no longer makes Codex appear. Saved agy accounts keep their current-account protection after uninstalling the CLI.
+
 ## [0.7.7] - 2026-12-24
 
 ### Changed

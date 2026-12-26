@@ -32,7 +32,7 @@ Claude 账号名旁的警告图标表示订阅访问被拒绝。悬浮查看提�
 
 - 兼容 VS Code 1.107 及以上版本的编辑器（VS Code、Antigravity IDE 或 VSCodium）。PlanSwap 可在 WSL 远程窗口、原生 Windows、macOS、本地 Linux 桌面或其他远程窗口中运行。
 - 在该窗口运行的环境中安装 PlanSwap，以及官方 Claude Code 和/或 Codex 插件。
-- 可选：该环境的 PATH 中有 `claude` 和/或 `codex` 命令。该命令不可用时，在终端登录和查询用量额度都会使用对应官方插件内置的 CLI。
+- 在终端登录和查询用量额度时，PlanSwap 先在 PATH 中查找 `claude` 和 `codex`，在 Linux、WSL 和 macOS 上还会查找 `~/.local/bin`，最后使用对应官方扩展内置的 CLI。
 - 在 WSL 和 Linux 上切换 Codex：登录 shell 须为 Bash；在 macOS 上：须为 zsh 或 bash。
 - 在 VS Code 或 VSCodium 的 WSL 窗口中切换 Codex：连接该窗口的插件会在 WSL 服务端启动前读取该编辑器 `server-env-setup` 中的 PlanSwap 代码块。VS Code 使用 Microsoft 的 Remote - WSL；VSCodium 需要安装 [wsl-remote](https://open-vsx.org/extension/n2ns/wsl-remote) 插件（`n2ns.wsl-remote`）。
 
@@ -40,7 +40,9 @@ Claude 账号名旁的警告图标表示订阅访问被拒绝。悬浮查看提�
 
 ## 熟悉侧边栏
 
-在活动栏中点击 **PlanSwap**，然后选择 **Claude** 或 **Codex** 标签页。
+在活动栏中点击 **PlanSwap**。检测到 CLI 或官方扩展时，侧边栏会显示对应的 Claude 或 Codex 标签页。agy 只检测 CLI。卸载工具后，有已保存账号的标签页会保留。状态栏根据可见的 Claude 和 Codex 标签页及显示设置更新。
+
+没有可显示的标签页时，点击**安装**打开官方安装说明。返回编辑器后会自动检测，也可以点击**重新检测**。
 
 - **默认账号**：你现有的配置，通常是 `~/.claude` 或 `~/.codex`。在 Windows 上，`~` 指你的 Windows 用户目录；在 WSL 中，指该发行版内的主目录。如果编辑器已经设置了 `CLAUDE_CONFIG_DIR`，Claude 的默认目录会随之改变。
 - **命名账号**：如 `work` 或 `personal` 这样的账号，每个都有自己的目录，例如 `~/.claude-work` 或 `~/.codex-work`。

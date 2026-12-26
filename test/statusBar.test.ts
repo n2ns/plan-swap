@@ -8,6 +8,7 @@ import {
   backgroundIdFor, statusBarSettings, codexUsageFailureText, codexUsageParts, escapeHtml, liveCodexUsage, relativeReset, remainingOf, shortWindow,
   refreshLink, statusAccessibilityLabel, statusText, usageBar, usageTable, windowRow, lowestWindow, productPart,
 } from '../src/statusBar';
+import { productVisibility } from '../src/productVisibility';
 import { AccountStore } from '../src/accounts';
 import { CodexAccountStore } from '../src/codex/codexStore';
 import { LabelStore } from '../src/labels';
@@ -22,12 +23,15 @@ import type { ClaudeUsageWindow } from '../src/claudeUsage';
 before(() => setLocale('en'));
 
 for (const vendors of [[], ['claude'], ['codex'], ['claude', 'codex']]) {
-  test(`status bar shows only configured vendors: ${vendors.join(',') || 'none'}`, () => {
+  test(`status bar shows only detected vendors: ${vendors.join(',') || 'none'}`, () => {
     const temp = makeTempHome('status-bar');
     const state = new MemoryMemento();
-    for (const vendor of vendors) fs.mkdirSync(path.join(temp.home, `.${vendor}`));
+    // Empty configuration directories do not imply an installation or a saved account.
+    for (const vendor of ['claude', 'codex']) fs.mkdirSync(path.join(temp.home, `.${vendor}`));
+    const visibility = productVisibility(new AccountStore(state), new CodexAccountStore(state));
+    visibility.detect((mode) => vendors.includes(mode));
     const bar = new StatusBar(new AccountStore(state), new LabelStore(state, 'claude.labels'),
-      { store: new CodexAccountStore(state), labels: new LabelStore(state, 'codex.labels') });
+      { store: new CodexAccountStore(state), labels: new LabelStore(state, 'codex.labels') }, visibility.visible);
     try {
       const item = statusBarItems.at(-1)!;
       assert.equal(item.alignment, StatusBarAlignment.Right);
@@ -39,6 +43,9 @@ for (const vendors of [[], ['claude'], ['codex'], ['claude', 'codex']]) {
       assert.equal(tip.match(/^\| \*\*/gm)?.length ?? 0, vendors.length);
       assert.equal(item.backgroundColor, undefined);
       assert.equal(item.command, 'workbench.view.extension.planswap');
+      visibility.detect(() => false);
+      bar.update();
+      assert.equal(item.visible, false);
     } finally { bar.dispose(); temp.restore(); }
   });
 }
@@ -312,7 +319,7 @@ describe('Codex usage limits in the tooltip', () => {
     });
     after(() => temp.restore());
     const make = (): { bar: StatusBar; item: (typeof statusBarItems)[number] } => {
-      const bar = new StatusBar(new AccountStore(state), new LabelStore(state, 'claude.labels'), { store, labels: new LabelStore(state, 'codex.labels') });
+      const bar = new StatusBar(new AccountStore(state), new LabelStore(state, 'claude.labels'), { store, labels: new LabelStore(state, 'codex.labels') }, (mode) => mode === 'codex');
       return { bar, item: statusBarItems.at(-1)! };
     };
 
@@ -457,7 +464,7 @@ describe('both products in the status bar', POSIX_ONLY, () => {
   const make = (): { bar: StatusBar; item: (typeof statusBarItems)[number] } => {
     const memento = new MemoryMemento();
     const bar = new StatusBar(new AccountStore(memento), new LabelStore(memento, 'claude.labels'),
-      { store: new CodexAccountStore(memento), labels: new LabelStore(memento, 'codex.labels') });
+      { store: new CodexAccountStore(memento), labels: new LabelStore(memento, 'codex.labels') }, () => true);
     return { bar, item: statusBarItems.at(-1)! };
   };
   const color = (item: (typeof statusBarItems)[number]): string | undefined => (item.backgroundColor as ThemeColor | undefined)?.id;

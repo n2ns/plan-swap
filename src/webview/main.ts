@@ -31,8 +31,7 @@ const send = (msg: FromWebview): void => vscode.postMessage(msg);
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
 const MAX_LABEL_LENGTH = 32;
 const MODES: TabMode[] = ['claude', 'codex', 'agy'];
-// The agy tab only exists while the host found the agy CLI (state.agy present)
-const shownModes = (): TabMode[] => (state.agy ? MODES : MODES.filter((m) => m !== 'agy'));
+const shownModes = (): TabMode[] => MODES.filter((mode) => state[mode] && !state[mode]?.hidden);
 // An agy page before its first state, or after the host stopped sending one
 const NO_TAB: TabState = { enabled: true, accounts: [] };
 
@@ -969,7 +968,7 @@ class Page {
     this.apiFields.setServices(this.tab.apiServices);
     this.editFields?.setServices(this.tab.apiServices);
     if (this.editingDir && !this.tab.accounts.some((a) => a.dir === this.editingDir && a.provider)) this.stopEdit();
-    if (this.confirmingDir && !this.tab.accounts.some((a) => a.dir === this.confirmingDir)) this.confirmingDir = undefined;
+    if (this.confirmingDir && !this.tab.accounts.some((a) => a.dir === this.confirmingDir && !a.isCurrent && !a.removeBlocked)) this.confirmingDir = undefined;
     if (this.renamingDir && !this.tab.accounts.some((a) => a.dir === this.renamingDir)) this.stopRename();
   }
 
@@ -1313,7 +1312,7 @@ class Page {
     const selected = this.mode === 'codex' && a.isSelected === true;
     // The host refuses a Codex switch to the external directory (it never becomes the selection), so it offers none
     // agy: every saved non-current account can be switched to (an unrecognized sign-in is shown as a notice banner)
-    const canSwitch = (!a.isCurrent || (this.mode === 'codex' && a.isSelected === false)) && !(this.mode !== 'claude' && a.kind === 'external');
+    const canSwitch = !this.tab.cliMissing && (!a.isCurrent || (this.mode === 'codex' && a.isSelected === false)) && !(this.mode !== 'claude' && a.kind === 'external');
     if (editing) classes.push('is-editing');
 
     // Built in edit mode too: CSS hides it there (visibility: hidden) so the card keeps its height and columns
@@ -1339,7 +1338,7 @@ class Page {
       }
       // Subscription accounts offer sign-in when logged out; API cards always use a terminal icon and let the host
       // validate their configuration. Neither appears while the host refuses Codex terminals (runsInWsl).
-      const terminals = !this.tab.runsInWsl;
+      const terminals = !this.tab.runsInWsl && !this.tab.cliMissing;
       if (this.mode !== 'agy' && !provider && !a.loggedIn && terminals) {
         textButtons.append(
           onClick(
@@ -1373,7 +1372,7 @@ class Page {
         iconButtons.append(withAction(toggle, 'recommendExclude'));
       }
       // The current account cannot be removed; the confirmation that opens starts with the focus on Cancel
-      if (a.kind === 'named' && !a.isCurrent && !selected) {
+      if (a.kind === 'named' && !a.isCurrent && !selected && !a.removeBlocked) {
         iconButtons.append(
           withAction(
             toolbarButton('trash', t('row.remove'), () => {
@@ -1455,6 +1454,7 @@ class Page {
     // Every card but the current one (pinned first) can be dragged into a new place, or moved with Alt+Up / Alt+Down
     // while the card has the focus; a grip at the left edge shows on hover
     if (this.movable() && !a.isCurrent && !editing) {
+      row.tabIndex = 0;
       row.setAttribute('draggable', 'true');
       row.prepend(h('span', { class: 'grip', title: t('row.dragHint'), 'aria-hidden': 'true' }, h('vscode-icon', { name: 'gripper', size: '12' })));
       row.addEventListener('dragstart', (e) => {
@@ -1630,6 +1630,10 @@ class Page {
     try {
       this.updateSyncButton();
       this.updateUsageButtons();
+      if (this.mode === 'agy') {
+        this.tools.hidden = this.addToggle.hidden = !!this.tab.cliMissing;
+        if (this.tab.cliMissing && this.addOpen) this.setAddOpen(false);
+      }
       if (!receivedState) {
         this.top.replaceChildren(h('p', { role: 'status', 'aria-live': 'polite' }, t('panel.loading')));
         this.listSection.hidden = true;
@@ -1641,7 +1645,7 @@ class Page {
         return;
       }
       this.listSection.hidden = false;
-      this.top.replaceChildren(...[this.renderRunsInWsl(), this.renderPending(), this.renderBanner(), this.renderNotice(), this.renderRecommendation()].filter((n): n is HTMLElement => !!n));
+      this.top.replaceChildren(...[this.renderRunsInWsl(), this.renderPending(), this.renderBanner(), this.tab.cliMissing ? installButton(this.mode) : null, this.renderNotice(), this.renderRecommendation()].filter((n): n is HTMLElement => !!n));
       this.renderList();
       this.updateAddHelp();
     } finally {
@@ -1694,18 +1698,38 @@ function setActiveTab(mode: TabMode): void {
   renderTabs();
 }
 
-// The tab shown: the remembered one, or the host's; a remembered agy tab shows Claude while the agy tab is absent (the
-// memory is kept, so the agy tab comes back selected once agy is found again)
+// Keep the selection while a tool is missing. Global footer tools use the Claude handler on the welcome page.
 function shownTab(): TabMode {
   const tab = activeTab ?? state.active;
-  return shownModes().includes(tab) ? tab : 'claude';
+  const modes = shownModes();
+  return modes.includes(tab) ? tab : modes[0] ?? 'claude';
+}
+
+const welcome = h('section', { class: 'welcome' });
+function installButton(mode: TabMode): HTMLElement {
+  const product = t(`welcome.${mode}`);
+  return onClick(h('button', { type: 'button', class: 'install', 'data-install': mode },
+    h('vscode-icon', { name: TAB_ICONS[mode], 'aria-hidden': 'true' }),
+    h('span', {}, product), h('span', { class: 'install-link' }, t('welcome.install'),
+      h('vscode-icon', { name: 'link-external', size: '12', 'aria-hidden': 'true' }))),
+    () => send({ type: 'install', mode }));
+}
+
+function renderWelcome(): void {
+  welcome.replaceChildren(h('h2', {}, t('welcome.brand')), h('strong', {}, t('welcome.title')),
+    h('p', {}, t('welcome.hint')), ...MODES.map(installButton),
+    onClick(h('vscode-button', { secondary: true, icon: 'refresh', 'data-action': 'redetect' }, t('welcome.retry')),
+      () => send({ type: 'redetect', mode: 'claude' })));
 }
 
 function renderTabs(): void {
   const active = shownTab();
+  const modes = shownModes();
+  tabBar.hidden = !receivedState || !modes.length;
+  welcome.hidden = !receivedState || !!modes.length;
   for (const mode of MODES) {
-    tabButtons[mode].hidden = !shownModes().includes(mode);
-    const selected = mode === active;
+    tabButtons[mode].hidden = !modes.includes(mode);
+    const selected = mode === active && (!receivedState || !!modes.length);
     tabButtons[mode].classList.toggle('is-active', selected);
     tabButtons[mode].setAttribute('aria-selected', String(selected));
     tabButtons[mode].tabIndex = selected ? 0 : -1;
@@ -1714,7 +1738,7 @@ function renderTabs(): void {
 }
 
 const app = document.getElementById('app')!;
-app.replaceChildren(tabBar, pages.claude.root, pages.codex.root, pages.agy.root);
+app.replaceChildren(welcome, tabBar, pages.claude.root, pages.codex.root, pages.agy.root);
 
 // Fixed toolbar at the bottom of the panel: shared by all pages, mode is the current tab. Groups are divided by a
 // separator: information and help, the two disruptive actions together, and the star link on its own
@@ -1771,6 +1795,7 @@ function applyLocale(): void {
   setLocale(state.locale);
   for (const mode of MODES) tabLabels[mode].textContent = t(`tab.${mode}`);
   tabBar.setAttribute('aria-label', t('tabs.ariaLabel'));
+  renderWelcome();
   renderFooter();
   renderVersions();
   // Item labels and values are host strings in the old locale; ask the host to regenerate them
@@ -1817,6 +1842,7 @@ window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
   } else if (msg.type === 'hidden') {
     for (const mode of MODES) pages[mode].onHidden();
   } else if (msg.type === 'focusAdd') {
+    if (!shownModes().includes(msg.mode)) return;
     if (activeTab !== msg.mode) {
       setActiveTab(msg.mode);
       send({ type: 'setTab', mode: msg.mode });
