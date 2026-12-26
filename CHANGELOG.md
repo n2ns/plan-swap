@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Checking Claude usage limits no longer makes Claude Code read all session transcripts of the last seven days. With many sessions each check read gigabytes, which slowed the check and, in WSL, kept that much Windows memory in use. Checks now finish in about two seconds. A Claude Code version too old for this gets a message asking to update it.
+
 ## [0.8.0] - 2026-12-26
 
 ### Changed

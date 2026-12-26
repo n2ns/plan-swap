@@ -118,6 +118,24 @@ Checked on 2026-10-05 with the official extension binaries (Windows x64 2.1.289;
 - With a loopback proxy returning HTTP 502 configured only in the query's child environment (16 connections confirmed its use) and the official cache about 170 seconds old, the CLI exited 0 with a successful local-command result but `limits: null`, and the cache timestamp stayed unchanged.
 - Every completed query reported a local `usage` command, zero turns, zero API duration, zero cost and an empty model-usage map; these are CLI-reported accounting observations, not a packet-level audit, and the CLI may still update its own account files. The WSL 2.1.289 query took about 19 seconds, the others about 3–4 seconds; these samples do not establish a performance bound.
 
+## Transcript scan of /usage
+
+Measured on 2026-12-26 in WSL with Claude Code 2.1.358 and two signed-in accounts that share one `projects/` folder holding 18.5 GB of transcripts, all changed within seven days. Bytes read are `rchar` of the CLI process in `/proc/<pid>/io`; raw output, identities and quota values were not logged.
+
+| Query | Read | Duration | Usage cache |
+|---|---|---|---|
+| `-p /usage` with `json --verbose` (the product's arguments until then) | 18.5 GB | 15.2 s | refreshed after about 3 s |
+| `-p /usage` with `stream-json --verbose`, `json` or text output | 18.5 GB | 14.5–14.9 s | refreshed, or a recent hit |
+| `-p /usage --bare` | 2 MB | 0.6 s | not refreshed |
+| `get_usage` control request with `skip_behaviors: true`, either account | 9 MB | 1.7–1.9 s | refreshed |
+| `get_usage` without `skip_behaviors` | 18.5 GB | 13.4 s | recent hit |
+
+- The scan produces the "What's contributing to your limits usage?" part of the report (`behaviors`). The CLI's own description of `skip_behaviors`: "the scan reads every transcript touched in the last seven days". The official extension 2.1.358 passes it for its usage meter (source inspection).
+- Effect observed: the page cache of WSL held about 18 GB of transcripts, and Windows did not get that memory back while the queries went on. With PlanSwap's automatic Claude checks off, the scans stopped.
+- The request is one line on stdin, `{"type":"control_request","request_id":"…","request":{"subtype":"get_usage","skip_behaviors":true}}`, with `--input-format stream-json --output-format stream-json`; closing stdin at once is fine, the CLI answers and exits 0. The answer is a `control_response` whose `response` has `rate_limits` (with `limits` as in the usage report), `rate_limits_available`, `subscription_type`, `session` and `behaviors` (null when skipped). No new files appeared under `projects/`.
+- Versions: signed out in an empty config directory, 2.1.200, 2.1.250, 2.1.265 and 2.1.273 answered the request too. In the published SDK types, `skip_behaviors` is absent in 0.3.250 and present in 0.3.265; the usage report that PlanSwap needed before is from 0.3.273. An unknown request subtype is answered with `subtype: "error"` and "Unsupported control request subtype: …" (2.1.358).
+- The SDK marks the interface as experimental. Not checked: Windows and macOS, and a signed-in account with a CLI older than 2.1.358.
+
 ## Subscription availability evidence
 
 2026-10-15, Linux, official Claude Code 2.1.299. A named account whose subscription expiry the user independently confirmed was compared with the default account. Both `claude auth status --json` results reported signed in with a Max subscription. The expired account's `-p /usage` structured report contained `rate_limits: null` and did not update the historical cache; the default account returned three windows and updated its cache.

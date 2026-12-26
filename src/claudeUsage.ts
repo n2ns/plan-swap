@@ -1,14 +1,14 @@
-// Usage limits of a Claude account. The usage check never reads .credentials.json: it runs the official CLI's local `/usage`
-// command with the account's directory, so Claude Code refreshes the usage cache (cachedUsageUtilization) in that
-// account's own info file with its own credentials. Its structured report validates the query; displayed values and
-// fetch times still come from that cache. No vscode import.
+// Usage limits of a Claude account. The usage check never reads .credentials.json: it sends the official CLI a local
+// get_usage control request with the account's directory, so Claude Code refreshes the usage cache (cachedUsageUtilization)
+// in that account's own info file with its own credentials. Its structured answer validates the query; displayed values
+// and fetch times still come from that cache. No vscode import.
 // Design and rationale: docs/design.md 6.9. Raw CLI output is never logged or returned.
 import * as childProcess from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import { claudeJsonPath } from './paths';
 import { stripBom, isPlainObject, onPath, taskkillTree, truncateDetail } from './platform';
 import { FUTURE_TOLERANCE_MS } from './usageTime';
@@ -25,12 +25,14 @@ export interface ClaudeUsage {
 /** cliMissing: no `claude`, Windows `claude.cmd`, or available fallback CLI; timeout: the whole run exceeded timeoutMs;
  *  notRefreshed: valid report but the cache predates the run by more than 2 minutes or is too far in the future;
  *  noUsage: unavailable report, changed/missing identity, or no attributable cache supporting the report's empty state;
- *  failed: invalid report/result, unparsable output, abnormal exit, output over 1 MiB, spawn error or cancel. */
-export type ClaudeUsageFailure = 'cliMissing' | 'timeout' | 'notRefreshed' | 'noUsage' | 'failed';
+ *  cliOutdated: the CLI does not know get_usage or its skip_behaviors (it then read every recent transcript);
+ *  failed: invalid or missing answer, abnormal exit, output over 1 MiB, spawn error or cancel. */
+export type ClaudeUsageFailure = 'cliMissing' | 'timeout' | 'notRefreshed' | 'noUsage' | 'cliOutdated' | 'failed';
 export type ClaudeQueryResult = { ok: true } | { ok: false; reason: ClaudeUsageFailure; detail?: string };
 
 /** The part of a ChildProcess queryClaudeUsage uses; node's ChildProcess satisfies it. */
 export interface ClaudeUsageChild extends EventEmitter {
+  stdin?: Writable | null;
   stdout: Readable | null;
   exitCode: number | null;
   signalCode: NodeJS.Signals | null;
@@ -61,10 +63,14 @@ export interface ClaudeQueryOptions {
 
 // Observations older than this are not shown (Claude Code keeps the cache indefinitely)
 export const CLAUDE_USAGE_MAX_AGE_MS = 24 * 60 * 60_000;
-// Claude Code answers /usage from its cache for about a minute after a fetch; a fetch this recent counts as refreshed
+// Claude Code answers get_usage from its cache for about a minute after a fetch; a fetch this recent counts as refreshed
 const REFRESH_TOLERANCE_MS = 2 * 60_000;
 // Only user settings are loaded (no project settings of the working directory), and the run leaves no session transcript
-const ARGS = ['-p', '/usage', '--output-format', 'json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
+const ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
+const REQUEST_ID = 'planswap-usage';
+// skip_behaviors leaves out the "what's contributing" breakdown, for which Claude Code reads every transcript of the last
+// seven days (gigabytes for a heavy user, on every query); `claude -p /usage` always computes it
+const REQUEST = JSON.stringify({ type: 'control_request', request_id: REQUEST_ID, request: { subtype: 'get_usage', skip_behaviors: true } }) + '\n';
 const MAX_OUTPUT = 1024 * 1024;
 const SESSION_MINUTES = 300;
 const WEEK_MINUTES = 7 * 1440;
@@ -255,6 +261,8 @@ export interface ClaudeCliOutcomes<T> {
   timeout(): T;
   /** The process ended; stdout is complete (at most 1 MiB) */
   exit(stdout: string, code: number | null, signal: NodeJS.Signals | null): T;
+  /** Written to the child's stdin, which is then closed; base.stdio must pipe stdin */
+  input?: string;
 }
 
 // Used only within one query; neither the identity nor the verbose report leaves this module.
@@ -266,14 +274,15 @@ function queryIdentity(data: unknown): string | undefined {
 }
 
 /**
- * Runs `claude` with ARGS for the account (a local command: no prompt is sent), env usageEnv(dir, explicit,
- * process.env, options.env), cwd the home directory, hidden window, stdin and stderr ignored. On ENOENT on Windows,
- * when a claude.cmd is on PATH, retries through the shell as a fixed command line. If the PATH commands are missing,
+ * Runs `claude` with ARGS for the account and writes REQUEST to its stdin, then closes it (no prompt is sent), env
+ * usageEnv(dir, explicit, process.env, options.env), cwd the home directory, hidden window, stderr ignored. On ENOENT
+ * on Windows, when a claude.cmd is on PATH, retries through the shell as a fixed command line. If the PATH commands are missing,
  * tries options.fallback's binary directly without a shell. All attempts share timeoutMs and the abort signal;
  * cancellation or an exhausted deadline starts no further child. Only a child it started and still running is ever
- * signalled (the shell fallback's tree through killTree). Stdout is limited to 1 MiB of bytes. A normal exit and a
- * terminal successful local `usage` result must accompany one valid assistant usage report. Missing/null limits
- * are unavailable; [] is valid empty data. No version probing or cache-only downgrade. Raw output is never returned.
+ * signalled (the shell fallback's tree through killTree). Stdout is limited to 1 MiB of bytes. A normal exit must
+ * accompany exactly one valid answer to REQUEST. Missing/null limits are unavailable; [] is valid empty data. No version
+ * probing, cache-only downgrade or fallback to `/usage`: a CLI too old for the request is cliOutdated. Raw output is
+ * never returned.
  * Success also requires stable account/organization identity and an owned, recent cache with matching emptiness.
  * Recent official cache hits need not advance fetchedAtMs (see ClaudeUsageFailure).
  */
@@ -285,9 +294,10 @@ export async function queryClaudeUsage(dir: string, explicit: boolean, options: 
     env: usageEnv(dir, explicit, process.env, options.env),
     cwd: os.homedir(),
     windowsHide: true,
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['pipe', 'pipe', 'ignore'],
   };
   const a = await runClaudeCli<QueryOutcome>(ARGS, base, startedAt, options, {
+    input: REQUEST,
     failure: (detail) => ({ ok: false, reason: 'failed', detail }),
     timeout: () => ({ ok: false, reason: 'timeout' }),
     exit: (out, code, signal) => (code !== 0 || signal !== null ? { ok: false, reason: 'failed', detail: String(code ?? signal) } : outcome(out)),
@@ -309,29 +319,29 @@ export async function queryClaudeUsage(dir: string, explicit: boolean, options: 
   return { ok: true };
 }
 
-// Inspect only fields needed for quota validation; unrelated experimental report fields are ignored.
+// The stream-json answer: one message per line, REQUEST's control_response among system and hook messages. Only fields
+// needed for quota validation are inspected; unrelated experimental fields are ignored.
 function outcome(stdout: string): QueryOutcome {
-  let data: unknown;
-  try {
-    data = JSON.parse(stdout);
-  } catch {
-    return { ok: false, reason: 'failed' };
-  }
-  const messages = Array.isArray(data) ? data : [data];
-  const terminal = messages.at(-1);
-  if (!isPlainObject(terminal) || terminal.type !== 'result' || terminal.is_error !== false
-    || terminal.subtype !== 'success' || terminal.local_command !== 'usage') return { ok: false, reason: 'failed' };
-  let report: unknown;
-  let reports = 0;
-  for (const message of messages.slice(0, -1)) {
-    if (!isPlainObject(message) || message.type === 'result') return { ok: false, reason: 'failed' };
-    if (message.type === 'assistant' && Object.hasOwn(message, 'usage_report')) {
-      report = message.usage_report;
-      reports++;
+  const answers: Record<string, unknown>[] = [];
+  for (const line of stdout.split('\n')) {
+    let message: unknown;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
     }
+    if (isPlainObject(message) && message.type === 'control_response' && isPlainObject(message.response)
+      && message.response.request_id === REQUEST_ID) answers.push(message.response);
   }
-  if (reports === 0) return { ok: false, reason: 'noUsage' };
-  if (reports !== 1 || !isPlainObject(report)) return { ok: false, reason: 'failed' };
+  if (answers.length !== 1) return { ok: false, reason: 'failed' };
+  const [answer] = answers;
+  if (answer.subtype === 'error' && typeof answer.error === 'string' && /unsupported control request/i.test(answer.error)) {
+    return { ok: false, reason: 'cliOutdated' };
+  }
+  const report = answer.response;
+  if (answer.subtype !== 'success' || !isPlainObject(report)) return { ok: false, reason: 'failed' };
+  // Older CLIs ignore skip_behaviors and answer with the breakdown
+  if (report.behaviors !== undefined && report.behaviors !== null) return { ok: false, reason: 'cliOutdated' };
   const rates = report.rate_limits;
   if (rates === undefined || rates === null) return { ok: false, reason: 'noUsage' };
   if (!isPlainObject(rates)) return { ok: false, reason: 'failed' };
@@ -466,6 +476,11 @@ function attempt<T>(
     if (options.signal?.aborted) onAbort();
     else options.signal?.addEventListener('abort', onAbort, { once: true });
 
+    if (outcomes.input !== undefined) {
+      // A child that failed to start or ended early breaks the pipe; its error or exit event reports that
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(outcomes.input);
+    }
     stdout?.setEncoding('utf8');
     stdout?.on('data', onData);
     child.on('error', onError);

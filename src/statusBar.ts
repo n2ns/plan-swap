@@ -33,6 +33,7 @@ const CLAUDE_USAGE_FAILURE_MESSAGES: Record<ClaudeUsageFailure, MessageKey> = {
   timeout: 'status.claudeUsageTimeout',
   notRefreshed: 'status.claudeUsageNotRefreshed',
   noUsage: 'status.claudeUsageNone',
+  cliOutdated: 'status.claudeUsageCliOutdated',
   failed: 'status.usageFailed',
 };
 const CODEX_USAGE_FAILURE_MESSAGES: Partial<Record<UsageFailure, MessageKey>> = {
@@ -299,7 +300,7 @@ export function codexUsageParts(state: CodexUsageState | undefined, now: number 
 /**
  * Table rows and status lines for the current Claude account: the general windows sorted by duration (model-specific
  * ones are never shown here), then the refresh state of that directory: "checking", else a failure recorded for `dir`
- * (a failure of another directory is not shown).
+ * (a failure of another directory is not shown; a CLI too old for the query is named, other failures are not).
  */
 export function claudeUsageParts(
   usage: ClaudeUsage | undefined, state: ClaudeUsageState | undefined, dir: string, now: number = Date.now(),
@@ -310,7 +311,10 @@ export function claudeUsageParts(
     parts.rows.push(...byDuration(usage.windows.filter((w) => !w.scope)).map((w, i) => windowRow(w, i, now, display)));
   }
   if (state?.checking) parts.notes.push(italic(t('status.usageChecking')));
-  else if (state?.failure && samePath(state.failure.dir, dir)) parts.notes.push(italic(t('status.usageFailedShort')));
+  else if (state?.failure && samePath(state.failure.dir, dir)) {
+    // Only this failure needs an action from the user, and it stops the automatic checks
+    parts.notes.push(italic(t(state.failure.reason === 'cliOutdated' ? 'status.claudeUsageCliOutdated' : 'status.usageFailedShort')));
+  }
   return parts;
 }
 

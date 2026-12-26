@@ -146,6 +146,7 @@ test('usageEnv keeps an inherited CLAUDE_CONFIG_DIR spelling that names the same
 
 interface FakeRun { command: string; args: string[]; options: SpawnOptions; child: FakeChild }
 class FakeChild extends EventEmitter implements ClaudeUsageChild {
+  stdin = new PassThrough();
   stdout = new PassThrough();
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
@@ -170,19 +171,19 @@ function fakeSpawn(behave: (child: FakeChild) => void): { spawn: ClaudeUsageSpaw
   return { spawn, runs };
 }
 
-function answer(child: FakeChild, output: unknown, code = 0): void {
-  child.stdout.end(typeof output === 'string' ? output : JSON.stringify(output));
+// stream-json: one message per line
+const lines = (messages: unknown[]): string => messages.map((m) => JSON.stringify(m) + '\n').join('');
+function answer(child: FakeChild, output: string | unknown[], code = 0): void {
+  child.stdout.end(typeof output === 'string' ? output : lines(output));
   child.exitCode = code;
   child.emit('exit', code, null);
 }
 
-const SUCCESS = { type: 'result', subtype: 'success', is_error: false, local_command: 'usage', result: 'Current session: 42% used' };
+const ARGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--setting-sources', 'user'];
 const LIMITS = [{ kind: 'session', percent: 42, resets_at: iso(NOW + 2 * HOUR) }];
-const usageOutput = (limits: unknown = LIMITS): unknown[] => [
-  { type: 'system', subtype: 'init' },
-  { type: 'assistant', usage_report: { rate_limits: { limits } } },
-  SUCCESS,
-];
+const response = (over: Record<string, unknown>): unknown => ({ type: 'control_response', response: { subtype: 'success', request_id: 'planswap-usage', ...over } });
+const reportOutput = (report: unknown): unknown[] => [{ type: 'system', subtype: 'hook_started' }, response({ response: report })];
+const usageOutput = (limits: unknown = LIMITS): unknown[] => reportOutput({ behaviors: null, rate_limits: { limits } });
 
 test('structured refresh accepts an official recent cache hit without advancing its timestamp', async () => {
   const tmp = makeTempHome('claude-report-cache-hit');
@@ -205,14 +206,15 @@ test('structured refresh rejects unavailable rows even when the owned cache is o
   } finally { tmp.restore(); }
 });
 
-test('structured refresh rejects missing reports despite a successful result and recent cache', async () => {
-  const tmp = makeTempHome('claude-report-missing');
+test('a CLI that does not know the request or ignores skip_behaviors is outdated and never retried', async () => {
+  const tmp = makeTempHome('claude-report-outdated');
   try {
     fs.writeFileSync(path.join(tmp.home, '.claude.json'), JSON.stringify(cache()));
-    for (const output of [SUCCESS, [SUCCESS]]) {
+    const unsupported = response({ subtype: 'error', error: 'Unsupported control request subtype: get_usage' });
+    for (const output of [[unsupported], reportOutput({ behaviors: { week: {} }, rate_limits: { limits: LIMITS } })]) {
       const f = fakeSpawn((child) => answer(child, output));
       assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: f.spawn, now: () => NOW,
-        fallback: () => assert.fail('report absence must not retry another executable') }), { ok: false, reason: 'noUsage' });
+        fallback: () => assert.fail('an outdated CLI must not retry another executable') }), { ok: false, reason: 'cliOutdated' });
       assert.equal(f.runs.length, 1);
     }
   } finally { tmp.restore(); }
@@ -250,7 +252,7 @@ test('structured refresh distinguishes missing and null data from malformed repo
       [{ rate_limits: { limits: {} } }, 'failed'],
     ];
     for (const [report, reason] of cases) {
-      const f = fakeSpawn((child) => answer(child, [{ type: 'assistant', usage_report: report }, SUCCESS]));
+      const f = fakeSpawn((child) => answer(child, reportOutput(report)));
       assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: f.spawn, now: () => NOW }), { ok: false, reason });
     }
   } finally { tmp.restore(); }
@@ -267,31 +269,28 @@ test('structured refresh validates used row fields while accepting unknown kinds
     }
     const f = fakeSpawn((child) => answer(child, [
       { type: 'system', future_field: 'ignored' },
-      { type: 'assistant', usage_report: { session: 'unused', rate_limits: { limits: [
+      ...reportOutput({ session: 'unused', rate_limits: { limits: [
         { kind: 'future_meter', percent: 42, resets_at: null, scope: 'unused', severity: {}, extra: true },
-      ] } } }, SUCCESS,
+      ] } }),
     ]));
     assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: f.spawn, now: () => NOW }), { ok: true });
     assert.equal(readClaudeUsage(tmp.home, true, NOW)?.windows[0].windowMinutes, 300, 'report metadata never replaces cache display data');
   } finally { tmp.restore(); }
 });
 
-test('structured refresh requires one report and a terminal successful local usage result', async () => {
+test('structured refresh requires exactly one successful answer to its own request', async () => {
   const tmp = makeTempHome('claude-report-protocol');
   try {
     fs.writeFileSync(path.join(tmp.home, '.claude.json'), JSON.stringify(cache()));
-    const report = usageOutput()[1];
-    for (const output of [[], [report], [report, report, SUCCESS], [report, SUCCESS, SUCCESS],
-      [report, SUCCESS, { type: 'system' }], [null, report, SUCCESS],
-      [report, { ...SUCCESS, type: 'assistant' }], [report, { ...SUCCESS, local_command: 'context' }],
-      [report, { ...SUCCESS, local_command: undefined }], [report, { ...SUCCESS, is_error: true }],
-      [report, { ...SUCCESS, is_error: undefined }], [report, { ...SUCCESS, subtype: 'error' }],
-      'private raw output', '[{"type":', '{}']) {
+    const report = { rate_limits: { limits: LIMITS } };
+    const good = response({ response: report });
+    for (const output of [[], [good, good], [response({ request_id: 'other', response: report })],
+      [response({ subtype: 'error', error: 'timed out' })], [response({ subtype: 'error' })],
+      [{ type: 'control_response', response: null }], [{ type: 'assistant', response: report }],
+      'private raw output', '{"type":', '{}']) {
       const f = fakeSpawn((child) => answer(child, output));
       assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: f.spawn, now: () => NOW }), { ok: false, reason: 'failed' });
     }
-    const misplaced = fakeSpawn((child) => answer(child, [{ ...SUCCESS, usage_report: { rate_limits: { limits: LIMITS } } }]));
-    assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: misplaced.spawn, now: () => NOW }), { ok: false, reason: 'noUsage' });
   } finally { tmp.restore(); }
 });
 
@@ -303,7 +302,7 @@ test('structured refresh rejects abnormal exit even with a valid report and resu
       const f = fakeSpawn((child) => {
         if (!signal) answer(child, usageOutput(), 1);
         else {
-          child.stdout.end(JSON.stringify(usageOutput()));
+          child.stdout.end(lines(usageOutput()));
           child.signalCode = signal;
           child.emit('exit', null, signal);
         }
@@ -319,7 +318,7 @@ test('structured refresh waits for late stdout, decodes split UTF-8 and enforces
   try {
     fs.writeFileSync(path.join(tmp.home, '.claude.json'), JSON.stringify(cache()));
     const output = usageOutput([{ ...LIMITS[0], kind: 'future_限额' }]);
-    const bytes = Buffer.from(JSON.stringify(output));
+    const bytes = Buffer.from(lines(output));
     const split = bytes.indexOf(Buffer.from('限')) + 1;
     const late = fakeSpawn((child) => {
       child.stdout.write(bytes.subarray(0, split));
@@ -328,7 +327,7 @@ test('structured refresh waits for late stdout, decodes split UTF-8 and enforces
       setImmediate(() => child.stdout.end(bytes.subarray(split)));
     });
     assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: late.spawn, now: () => NOW }), { ok: true });
-    const large = fakeSpawn((child) => child.stdout.write(JSON.stringify([
+    const large = fakeSpawn((child) => child.stdout.write(lines([
       { type: 'system', text: '限'.repeat(350_000) }, ...usageOutput(),
     ])));
     assert.deepEqual(await queryClaudeUsage(tmp.home, true, { spawn: large.spawn, now: () => NOW }),
@@ -381,7 +380,7 @@ test('structured refresh requires owned displayable cache data and consistent em
   } finally { tmp.restore(); }
 });
 
-test('queryClaudeUsage runs the local /usage command for the account and accepts a cache fetched during the run', async () => {
+test('queryClaudeUsage asks for the limits without the transcript breakdown and accepts a cache fetched during the run', async () => {
   const tmp = makeTempHome('claude-usage-query');
   try {
     const dir = path.join(tmp.home, '.claude-work');
@@ -394,9 +393,12 @@ test('queryClaudeUsage runs the local /usage command for the account and accepts
     assert.deepEqual(await queryClaudeUsage(dir, true, { spawn: f.spawn, now: () => NOW }), { ok: true });
     assert.equal(f.runs.length, 1);
     assert.equal(f.runs[0].command, 'claude');
-    assert.deepEqual(f.runs[0].args, ['-p', '/usage', '--output-format', 'json', '--verbose', '--no-session-persistence', '--setting-sources', 'user']);
+    assert.deepEqual(f.runs[0].args, ARGS);
     assert.equal(f.runs[0].options.env?.CLAUDE_CONFIG_DIR, dir);
-    assert.deepEqual(f.runs[0].options.stdio, ['ignore', 'pipe', 'ignore']);
+    assert.deepEqual(f.runs[0].options.stdio, ['pipe', 'pipe', 'ignore']);
+    assert.equal(f.runs[0].child.stdin.writableEnded, true, 'stdin is closed, so the CLI ends after answering');
+    assert.deepEqual(JSON.parse(String(f.runs[0].child.stdin.read())),
+      { type: 'control_request', request_id: 'planswap-usage', request: { subtype: 'get_usage', skip_behaviors: true } });
     assert.equal(f.runs[0].child.killed, false);
   } finally { tmp.restore(); }
 });
@@ -421,7 +423,7 @@ test('queryClaudeUsage reports stale or missing caches and CLI errors without ex
     const none = fakeSpawn((child) => answer(child, usageOutput()));
     assert.deepEqual(await queryClaudeUsage(dir, true, { spawn: none.spawn, now: () => NOW }), { ok: false, reason: 'noUsage' });
 
-    const err = fakeSpawn((child) => answer(child, { type: 'result', subtype: 'success', is_error: true, result: 'Not logged in' }, 1));
+    const err = fakeSpawn((child) => answer(child, usageOutput(), 1));
     assert.deepEqual(await queryClaudeUsage(dir, true, { spawn: err.spawn, now: () => NOW }), { ok: false, reason: 'failed', detail: '1' });
 
     const garbage = fakeSpawn((child) => answer(child, 'x'.repeat(500)));
@@ -473,7 +475,7 @@ test('queryClaudeUsage falls back to claude.cmd through the shell on Windows and
         fallback: () => assert.fail('a running shim must not fall back on timeout') }));
     assert.deepEqual(r, { ok: false, reason: 'timeout' });
     assert.equal(runs.length, 2);
-    assert.equal(runs[1].command, 'claude.cmd -p /usage --output-format json --verbose --no-session-persistence --setting-sources user');
+    assert.equal(runs[1].command, 'claude.cmd ' + ARGS.join(' '));
     assert.deepEqual(runs[1].args, []);
     assert.equal(runs[1].options.shell, true);
     assert.deepEqual(killed, [4242], 'the tree of the started cmd.exe is ended');
@@ -508,14 +510,14 @@ test('queryClaudeUsage uses a bundled executable without a shell and preserves e
       assert.deepEqual(f.runs.map((r) => r.command), ['claude', bundled]);
       const run = f.runs[1];
       assert.equal(Boolean(run.options.shell), false, 'a path with spaces is passed directly to spawn');
-      assert.deepEqual(run.args, ['-p', '/usage', '--output-format', 'json', '--verbose', '--no-session-persistence', '--setting-sources', 'user']);
+      assert.deepEqual(run.args, ARGS);
       assert.deepEqual(run.options.env, f.runs[0].options.env);
       assert.equal(run.options.env?.CLAUDE_CONFIG_DIR, explicit ? dir : undefined);
       assert.equal(run.options.env?.ANTHROPIC_API_KEY, '');
       assert.equal(run.options.env?.HTTPS_PROXY, 'http://proxy');
       assert.equal(run.options.cwd, tmp.home);
       assert.equal(run.options.windowsHide, true);
-      assert.deepEqual(run.options.stdio, ['ignore', 'pipe', 'ignore']);
+      assert.deepEqual(run.options.stdio, ['pipe', 'pipe', 'ignore']);
     }
   } finally { tmp.restore(); }
 });
@@ -535,7 +537,7 @@ test('queryClaudeUsage tries the Windows shim before its bundled fallback and st
       assert.deepEqual(result, { ok: false, reason: 'cliMissing' });
       assert.equal(discovered, 1);
       assert.equal(f.runs[0].command, 'claude');
-      assert.match(f.runs[1].command, /^claude\.cmd -p \/usage /);
+      assert.match(f.runs[1].command, /^claude\.cmd -p --input-format stream-json /);
       assert.equal(f.runs[1].options.shell, true);
       assert.equal(f.runs.length, target ? 3 : 2);
       if (target) {
@@ -557,7 +559,7 @@ test('queryClaudeUsage never discovers a fallback after success, CLI errors, cac
       const f = fakeSpawn((child) => {
         if (scenario === 'timeout') return;
         if (scenario === 'spawn-error') child.emit('error', Object.assign(new Error('denied'), { code: 'EACCES' }));
-        else answer(child, scenario === 'authentication' ? { ...SUCCESS, is_error: true, result: 'Not logged in' } : usageOutput());
+        else answer(child, scenario === 'authentication' ? [response({ subtype: 'error', error: 'Not logged in' })] : usageOutput());
       });
       const result = await queryClaudeUsage(dir, true, {
         spawn: f.spawn, platform: 'win32', now: () => NOW, timeoutMs: scenario === 'timeout' ? 20 : 1000,
@@ -1113,4 +1115,11 @@ test('a queued check skipped for a cache refreshed elsewhere while waiting clear
   assert.deepEqual(calls, ['/a', '/blocker'], 'the fresh cache starts no query');
   assert.equal(monitor.current().checking, false);
   assert.equal(monitor.current().failure, undefined, 'the failure no longer describes the shown values');
+});
+
+test('the tooltip asks to update a Claude Code too old for the usage query', () => {
+  const parts = claudeUsageParts(undefined, { checking: false, failure: { dir: '/a', reason: 'cliOutdated' } }, '/a', NOW);
+  assert.equal(parts.notes.length, 1);
+  assert.match(htmlText(parts.notes[0]), /this Claude Code version is too old\. Update it/);
+  assert.match(claudeUsageFailureText({ reason: 'cliOutdated' }, true), /too old/);
 });

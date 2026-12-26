@@ -42,16 +42,18 @@ function writeIdentity(file: string, account: string): void {
 }
 
 class Child extends EventEmitter {
+  stdin = new PassThrough();
   stdout = new PassThrough();
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   kill(): boolean { return true; }
 }
-const usageWithoutReport = [{ type: 'result', subtype: 'success', is_error: false, local_command: 'usage' }];
+const usageAnswer = (response: unknown): string => JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'planswap-usage', response } });
+const withoutLimits = usageAnswer({ behaviors: null, rate_limits: null });
 const denied = [{ type: 'assistant', error: 'oauth_org_not_allowed' }, { type: 'result', subtype: 'success', is_error: true }];
 
-/** Fake claude: /usage answers without limit data, the subscription probe with an access denial. */
-function fakeClaude(ctx: TestContext): Array<{ dir: string | undefined; probe: boolean }> {
+/** Fake claude: the usage query is answered with usage (default: no limit data), the subscription probe with an access denial. */
+function fakeClaude(ctx: TestContext, usage: () => string = () => withoutLimits): Array<{ dir: string | undefined; probe: boolean }> {
   const calls: Array<{ dir: string | undefined; probe: boolean }> = [];
   ctx.mock.method(childProcess, 'spawn', ((command: string, args: string[], options: childProcess.SpawnOptions) => {
     assert.equal(command, 'claude');
@@ -59,7 +61,7 @@ function fakeClaude(ctx: TestContext): Array<{ dir: string | undefined; probe: b
     calls.push({ dir: options.env?.CLAUDE_CONFIG_DIR, probe });
     const child = new Child();
     queueMicrotask(() => {
-      child.stdout.end(JSON.stringify(probe ? denied : usageWithoutReport));
+      child.stdout.end(probe ? JSON.stringify(denied) : usage());
       child.exitCode = probe ? 1 : 0;
       child.emit('exit', child.exitCode, null);
     });
@@ -78,6 +80,30 @@ test('a manual refresh of a current account confirmed unavailable still queries 
   ctx.mock.timers.setTime(1_700_000_000_000 + 61_000);
   await commands.registered[CLAUDE_REFRESH_USAGE_COMMAND]();
   assert.deepEqual(calls.map((c) => c.probe), [false, true, false], 'the manual refresh queries usage; no automatic probe follows the denial');
+});
+
+test('a CLI too old for the usage query stops automatic checks until a manual refresh gets another answer', POSIX_ONLY, async (ctx) => {
+  const start = 1_700_000_000_000;
+  ctx.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: start });
+  writeIdentity(path.join(tmp.home, '.claude.json'), 'current');
+  writeIdentity(path.join(tmp.home, '.claude-work', '.claude.json'), 'work');
+  let usage = usageAnswer({ behaviors: {}, rate_limits: { limits: [] } });
+  const calls = fakeClaude(ctx, () => usage);
+  const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  await activateExtension();
+  ctx.mock.timers.tick(20_000);
+  await settle();
+  assert.equal(calls.length, 1, 'the first automatic check finds the CLI outdated; the other account is not queried');
+  ctx.mock.timers.tick(60 * 60_000);
+  await settle();
+  assert.equal(calls.length, 1, 'no automatic check follows');
+  usage = withoutLimits;
+  await commands.registered[CLAUDE_REFRESH_USAGE_COMMAND]();
+  const after = calls.length;
+  assert.ok(after > 1, 'a manual refresh still queries');
+  ctx.mock.timers.tick(20 * 60_000);
+  await settle();
+  assert.ok(calls.length > after, 'automatic checks resume');
 });
 
 test('usage can run both local-bin CLIs when PATH and official extensions are empty', POSIX_ONLY, async (ctx) => {

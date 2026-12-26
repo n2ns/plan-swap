@@ -6,7 +6,7 @@ PlanSwap manages your accounts locally, in your WSL environment, Linux account, 
 
 PlanSwap itself sends nothing. To show usage limits, it runs the official CLI for each account it checks: automatically every signed-in account (or only the current ones, if you choose so in the settings), and any account you refresh by hand.
 
-- **Claude usage**: `claude -p /usage` with that account's directory. This query sends no prompt.
+- **Claude usage**: `claude -p` with that account's directory and a request for its usage limits (`get_usage`) on standard input. This query sends no prompt and does not read your session transcripts.
 - **Claude subscription availability**: after unavailable usage data, or when you click the warning icon to recheck, the official CLI can send the fixed message `Reply with OK.`. The probe runs outside your project with tools, hooks and configured MCP servers disabled, one turn and no session persistence. It may consume a small amount of quota; it never reads credentials itself.
 - **Codex**: `codex app-server` with that account's `CODEX_HOME`, or the binary bundled with the Codex extension when `codex` is not installed. On macOS, an account that keeps its Codex sign-in in the Keychain is not queried.
 - **agy usage**: `agy usage --json` (older versions use `agy -p /usage --output-format json`) with the account agy is signed in to; agy answers this read-only command without starting a conversation or using quota.

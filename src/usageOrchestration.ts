@@ -198,10 +198,14 @@ export function createUsageOrchestration(deps: UsageDeps): UsageOrchestration {
   );
   const subscriptionState = (dir: string) => subscription.state(dir, isExplicitConfigDir(dir));
   statusBar.setClaudeSubscriptionUnavailable((dir) => subscriptionState(dir).unavailable);
+  // A CLI too old for the query reads every recent transcript each time: automatic checks stop until a manual refresh
+  // gets another result (all accounts use the same CLI)
+  let claudeCliOutdated = false;
   const runClaudeQuery = (dir: string, signal?: AbortSignal) => claudeProcessQueue(async () => {
     claudeCooldown.mark(dir);
     const explicit = isExplicitConfigDir(dir);
     const result = await queryClaudeUsage(dir, explicit, claudeOptions(signal));
+    claudeCliOutdated = !result.ok && result.reason === 'cliOutdated';
     if (result.ok) subscription.acceptAvailable(dir, explicit);
     else if (result.reason === 'noUsage' && !signal?.aborted && !claudeAbort.signal.aborted) {
       await subscription.check(dir, explicit, false, signal);
@@ -261,9 +265,10 @@ export function createUsageOrchestration(deps: UsageDeps): UsageOrchestration {
     staleMs: () => usageSchedule('claude').staleMs,
   });
   statusBar.setClaudeUsage(claudeUsage.current());
-  // Automatic check of the current account, none once its subscription access was confirmed unavailable
+  // Automatic check of the current account, none once its subscription access was confirmed unavailable or the CLI is
+  // too old
   const claudeAutoRefresh = (): void => {
-    if (!subscriptionState(currentDir()).unavailable) void claudeUsage.refreshIfStale();
+    if (!claudeCliOutdated && !subscriptionState(currentDir()).unavailable) void claudeUsage.refreshIfStale();
   };
 
   // --- Refresh all (usageRefreshAll.ts) ----------------------------------------------------------------------------
@@ -350,7 +355,8 @@ export function createUsageOrchestration(deps: UsageDeps): UsageOrchestration {
   // planswap.usageAutoRefreshCurrentOnly; a run also stops when the window loses focus or automatic checks are turned off
   const othersAllowed = (product: PanelMode, refreshingAllOf: () => boolean) => (): boolean =>
     vscode.window.state.focused && usageSchedule(product).auto && !usageCurrentOnly() && !refreshingAllOf() && manualRefreshes[product] === 0;
-  const claudeOthersAllowed = othersAllowed('claude', refreshAllClaude.running);
+  const othersAllowedClaude = othersAllowed('claude', refreshAllClaude.running);
+  const claudeOthersAllowed = (): boolean => !claudeCliOutdated && othersAllowedClaude();
   const codexOthersAllowed = othersAllowed('codex', refreshAllCodex.running);
   const latest = (...times: Array<number | undefined>): number | undefined => {
     const known = times.filter((at): at is number => at !== undefined);
