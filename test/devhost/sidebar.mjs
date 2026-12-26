@@ -43,7 +43,11 @@ export async function row(ctx, dir) {
 }
 
 /** Clicks the control with data-action=action in the row of dir */
-export const rowAction = async (ctx, dir, action) => (await row(ctx, dir)).locator(`[data-action="${action}"]`).click();
+export async function rowAction(ctx, dir, action) {
+  const card = await row(ctx, dir);
+  await card.hover();
+  await card.locator(`[data-action="${action}"]`).click();
+}
 
 export const tab = (ctx, mode) => ctx.frame.locator(`#tab-${mode}`).click();
 

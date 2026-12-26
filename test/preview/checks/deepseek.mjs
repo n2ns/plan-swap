@@ -28,6 +28,7 @@ export async function run(ctx) {
   await step('Subscription cards retain account identity', await page.locator('#panel-codex .row[data-dir="/fixture/.codex"] .row-email').textContent() === 'codex-default@example.invalid');
   // Editing happens in the card: it loads the model list with the saved key (empty key + dir), then saves
   await page.evaluate(() => window.preview.clearMessages());
+  await gatewayCard.hover();
   await gatewayCard.locator('[data-action="editProvider"]').click();
   await page.waitForTimeout(100);
   const load = await page.evaluate(() => window.preview.messages.at(-1));
@@ -64,6 +65,7 @@ export async function run(ctx) {
 
   // Changing the service from the edit area: the saved key shown by the eye never goes along
   await page.evaluate(() => window.preview.clearMessages());
+  await gatewayCard.hover();
   await gatewayCard.locator('[data-action="editProvider"]').click();
   const svcEdit = gatewayCard.locator('.provider-edit');
   const keyField = svcEdit.locator('.api-key');
@@ -209,6 +211,7 @@ export async function cachedListGuards(ctx) {
   }, 'codex');
   const proxyCard = page.locator('#panel-codex .row[data-dir="/fixture/.codex-work"]');
   await page.evaluate(() => window.preview.clearMessages());
+  await proxyCard.hover();
   await proxyCard.locator('[data-action="editProvider"]').click();
   await page.waitForTimeout(150);
   const load = await page.evaluate(() => window.preview.messages.filter((m) => m.type === 'providerModels').at(-1));

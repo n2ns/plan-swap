@@ -1,5 +1,34 @@
 // Exercise disappearing tabs, the empty sidebar and saved agy cards against synthetic state.
 export async function run({ page, locale, width, apply, step, shot }) {
+  await page.mouse.move(1000, 500);
+  await apply(() => {}, 'codex');
+  const layout = await page.evaluate(() => {
+    const tabs = [...document.querySelectorAll('.tab:not([hidden])')];
+    const version = document.querySelector('.extension-version');
+    const tools = document.querySelector('.tools').getBoundingClientRect();
+    const box = version.getBoundingClientRect();
+    return {
+      named: tabs.length === 3 && tabs.every((tab) => tab.title && tab.title === tab.getAttribute('aria-label')),
+      labels: tabs.filter((tab) => tab.querySelector('.tab-label').clientWidth > 0).length,
+      footer: box.left >= tools.right && box.top < tools.bottom && box.bottom > tools.top
+        && box.right <= document.body.getBoundingClientRect().right && version.scrollWidth <= version.clientWidth,
+      percentages: [...document.querySelectorAll('#panel-codex .usage-pct')].every((el) => parseFloat(getComputedStyle(el).fontSize) >= 12),
+    };
+  });
+  await step('named tabs fit the available width', layout.named && layout.labels === (width < 280 ? 0 : 3), layout);
+  await step('footer fits on one line and usage numbers stay legible', layout.footer && layout.percentages);
+  const work = page.locator('#panel-codex .row[data-dir="/fixture/.codex-work"]');
+  const remove = work.locator('[data-action="remove"]');
+  const opacity = (button) => button.evaluate((el) => Number(getComputedStyle(el).opacity));
+  await step('only secondary actions recede', await opacity(remove) === 0 && await opacity(work.locator('[data-action="terminal"]')) > 0);
+  await shot(`cards-${locale}-${width}.png`);
+  await work.focus();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await step('keyboard focus reveals secondary actions', await opacity(remove) === 1);
+  await page.locator('#tab-codex').focus();
+  await work.hover();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await step('hover reveals secondary actions', await opacity(remove) === 1);
   await apply((s) => { s.claude.hidden = s.codex.hidden = true; delete s.agy; }, 'claude');
   const welcome = await page.evaluate(() => {
     const root = document.querySelector('.welcome');

@@ -84,6 +84,7 @@ body {
   background: var(--base);
 }
 .tab {
+  container-type: inline-size;
   flex: 1;
   display: inline-flex;
   align-items: center;
@@ -92,6 +93,7 @@ body {
   /* Overlaps the bar's bottom border, so the active tab's background cuts the line below it */
   margin: 0 0 -1px;
   padding: 5px 6px;
+  min-height: 30px;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: 6px 6px 0 0;
@@ -109,6 +111,10 @@ body {
 .tabs[hidden], .welcome[hidden], .page-tools[hidden], .add-toggle[hidden], .tab[hidden] { display: none; }
 .tab vscode-icon { flex: none; color: inherit; }
 .tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Use each equal-width tab's content box so one or two products can keep their labels. */
+@container (width < 5.65em) {
+  .tab-label { display: none; }
+}
 .tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .tab.is-active {
@@ -270,7 +276,7 @@ html:lang(ko) { word-break: keep-all; }
 .add-toggle:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 /* ---------- Account list ---------- */
-.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap); }
 /* Lines: name line (avatar, name, tags) / email / usage / buttons; only the name line has the avatar, the other lines
    span the whole card. Line spacing uses each line's margin-top so empty areas take no space */
 .row {
@@ -285,14 +291,13 @@ html:lang(ko) { word-break: keep-all; }
     'hint'
     'error';
   align-items: center;
-  padding: 8px 8px 8px 12px;
-  border-radius: 4px;
-  border: 1px solid var(--line-strong);
+  padding: 9px 9px 9px 12px;
+  border-radius: var(--radius-row);
+  border: 1px solid var(--vscode-contrastBorder, var(--line));
   background: var(--surface-1);
   outline: none;
   transition: background var(--ease), border-color var(--ease);
 }
-.row[data-plan="none"] { border-color: var(--line-strong); }
 .row::before {
   content: '';
   position: absolute;
@@ -303,12 +308,11 @@ html:lang(ko) { word-break: keep-all; }
   opacity: 0;
   transition: opacity var(--ease);
 }
-.row:hover { background: var(--surface-2); }
-.row:hover, .row[data-plan="none"]:hover { border-color: color-mix(in srgb, var(--ink) 26%, transparent); }
+.row:hover { background: var(--surface-2); border-color: var(--vscode-contrastBorder, var(--line-strong)); }
 .row:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
-.row.is-current, .row.is-current[data-plan="none"] {
-  border-color: var(--plan-color, var(--accent));
-  background: var(--surface-2);
+.row.is-current {
+  border-color: var(--vscode-contrastBorder, color-mix(in srgb, var(--plan-color) 60%, var(--base)));
+  background: color-mix(in srgb, var(--plan-color) 7%, var(--surface-1));
   /* Clip the left accent bar to the rounded corners */
   overflow: hidden;
 }
@@ -405,18 +409,18 @@ html:lang(ko) { word-break: keep-all; }
 .row-sub.ok { display: flex; align-items: center; gap: 5px; }
 .row-sub.ok::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 /* Muted lines (pre-existing) use --muted; usage text is read often, so it uses --secondary */
-.row-usage { grid-area: usage; min-width: 0; margin-top: 6px; font-size: max(11px, 0.85em); overflow-wrap: anywhere; }
-.usage-window + .usage-window { margin-top: 8px; }
+.row-usage { grid-area: usage; min-width: 0; margin-top: 8px; font-size: max(11px, 0.85em); overflow-wrap: anywhere; }
+.usage-window + .usage-window { margin-top: 6px; }
 /* Two lines per window. The label line: the duration on the left (a duration that does not fit wraps between words in
    its own column) and the time until the reset at the right. The bar line: the bar and the remaining percentage in a
    fixed-width column, so every bar has the same length; the reset time and the percentage form one right-hand column */
-.usage-labels { display: flex; justify-content: space-between; align-items: flex-start; gap: 0 8px; margin-bottom: 3px; }
+.usage-labels { display: flex; justify-content: space-between; align-items: flex-start; gap: 0 8px; margin-bottom: 1px; }
 .usage-duration { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; color: var(--ink); }
 .usage-reset { flex: none; display: inline-flex; align-items: center; line-height: inherit; gap: 3px; color: var(--secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .usage-reset vscode-icon { color: inherit; }
 .usage-bar { display: flex; align-items: center; gap: 8px; }
-.usage-pct { flex: none; min-width: 4.2ch; font-size: calc(1em - 2px); color: var(--ink); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.usage-track { flex: 1 1 auto; min-width: 0; height: 6px; border-radius: 2px; overflow: hidden; background: var(--line-strong); box-shadow: 0 0 0 1px var(--line); }
+.usage-pct { flex: none; min-width: 4.2ch; font-size: max(12px, 1em); font-weight: 600; color: var(--ink); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-track { flex: 1 1 auto; min-width: 0; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--line-strong); }
 .usage-fill { height: 100%; border-radius: inherit; background: var(--ok); }
 /* Remaining quota level: amber / red at or below planswap.sidebar.warningThreshold / errorThreshold (default 30% / 10%); used up shows a hatched, outlined empty track. The
    percentage text states every level too, so color is never the only signal */
@@ -455,6 +459,19 @@ html:lang(ko) { word-break: keep-all; }
    plan tag is hidden meanwhile */
 .row.is-editing .row-ident { flex-basis: 0; max-width: 100%; }
 .row.is-editing .row-tags { display: none; }
+
+/* Keep the button slots fixed so hover never moves a click target. Keyboard focus
+   reveals the group, and touch devices keep all actions available. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  .row:not(:hover):not(:focus-within) .row-icons .icon-btn:not([data-action="terminal"], [checked]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .rename-btn { opacity: 1; }
+}
 
 /* Rounded icon buttons: 24px everywhere */
 .icon-btn {
@@ -695,30 +712,28 @@ html:lang(ko) { word-break: keep-all; }
 .disabled-actions vscode-button { max-width: 100%; }
 .disabled-actions vscode-button::part(base) { height: auto; min-height: 26px; padding-block: 4px; line-height: 1.3; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 
-/* ---------- Fixed footer toolbar: shared by both pages ---------- */
-.tools {
+/* ---------- Fixed footer toolbar ---------- */
+footer {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-evenly;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--gap) 8px;
-  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--vscode-contrastBorder, var(--line));
   background: var(--surface-1);
 }
+.tools { display: flex; align-items: center; gap: 2px; }
 .tools .icon-btn { flex: none; color: var(--muted); }
-/* Divider between footer groups */
-.tools-sep { flex: none; width: 1px; height: 16px; background: var(--line-strong); }
+.tools-sep { flex: none; width: 1px; height: 14px; background: var(--line-strong); }
 .extension-version {
-  flex: none;
   min-width: 0;
-  padding: 0 8px 6px;
   color: var(--muted);
-  background: var(--surface-1);
   font-size: 11px;
-  text-align: center;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Versions card: sits right above the footer toolbar */
 .versions { flex: none; min-width: 0; padding: 8px 12px 8px; border-top: 1px solid var(--line); background: var(--surface-1); }
@@ -735,18 +750,21 @@ html:lang(ko) { word-break: keep-all; }
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 24px 12px;
+  padding: 20px 12px;
   overflow-wrap: anywhere;
 }
-.welcome h2 { margin: 0 0 8px; font-size: 1.4em; }
-.welcome p { margin: 0 0 8px; color: var(--secondary); }
+.welcome h2 { margin: 0; font-size: 1.15em; font-weight: 600; text-wrap: balance; }
+.welcome p { margin: 0 0 6px; color: var(--secondary); text-wrap: pretty; }
 .welcome vscode-button { margin-top: 8px; }
+.welcome, #panel-agy .page-top { container-type: inline-size; }
 .install {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
   padding: 10px 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
   color: var(--ink);
   background: var(--surface-1);
   font: inherit;
@@ -754,12 +772,22 @@ html:lang(ko) { word-break: keep-all; }
   border-radius: var(--radius-row);
   cursor: pointer;
 }
-.install:hover { background: var(--surface-2); }
+.install > vscode-icon { color: var(--secondary); }
+.install:hover { background: var(--surface-2); border-color: var(--accent); }
+.install:hover > vscode-icon { color: var(--vscode-textLink-foreground, var(--ink)); }
 .install:focus-visible { outline: 1px solid var(--accent); }
 .install-link {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--vscode-textLink-foreground);
+  color: var(--vscode-textLink-foreground, var(--ink));
+  font-weight: 600;
+  font-size: 0.92em;
+}
+/* Keep the product name intact when the translated install action needs more space. */
+@container (width < 18em) {
+  .install { grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; padding-block: 8px; }
+  .install > vscode-icon { grid-row: 1 / 3; }
+  .install-link { grid-column: 2; justify-self: start; margin-left: 0; }
 }

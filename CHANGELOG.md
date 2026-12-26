@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Narrow tabs show icons with tooltips. Account cards highlight usage percentages and reveal secondary actions on hover or keyboard focus. The welcome page is simpler and the footer fits on one line.
 - The sidebar shows detected tools and tools with saved accounts. With none, it offers installation links and **Check again**. The status bar follows the visible Claude and Codex tabs and your display settings.
 
 ### Fixed

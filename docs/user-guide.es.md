@@ -57,14 +57,14 @@ Términos usados en esta guía:
 - *Vinculada* es el modo que la interfaz indica con la insignia de enlace. El comando **Compartir con la cuenta predeterminada** convierte una cuenta independiente en vinculada.
 - En Codex, la cuenta *efectiva* es la que usa esta ventana ahora; la cuenta *seleccionada* es la que usará después del próximo reinicio.
 
-Cada tarjeta muestra el nombre visible de la cuenta y su estado de sesión, además de su correo, plan y límites de uso cuando se conocen. Pasa el puntero sobre el avatar para ver su directorio.
+Cada tarjeta muestra el nombre visible de la cuenta y su estado de sesión, además de su correo, plan y límites de uso cuando se conocen. Pasa el puntero sobre el avatar para ver su directorio. Pasa el puntero sobre la tarjeta o usa Tab para enfocarla y ver más acciones, como quitar la cuenta.
 
 Hay dos tipos de botones de actualizar:
 
 - El botón de actualizar de la barra de título del panel vuelve a examinar ambas listas de cuentas y recarga la información de sesión.
 - Los iconos junto a **Todas las cuentas** consultan los límites de uso. Consulta [Consultar y actualizar los límites de uso](#consultar-y-actualizar-los-límites-de-uso).
 
-El pie, en la parte inferior del panel, sigue visible en todas las pestañas. Sus botones muestran las versiones, abren esta guía, recargan la ventana, reinician el Extension Host y abren el repositorio de GitHub. Debajo aparece la versión de PlanSwap instalada.
+El pie, en la parte inferior del panel, sigue visible en todas las pestañas. Sus botones muestran las versiones, abren esta guía, recargan la ventana, reinician el Extension Host y abren el repositorio de GitHub. A la derecha aparece la versión de PlanSwap instalada.
 
 ## Añadir una cuenta e iniciar sesión
 

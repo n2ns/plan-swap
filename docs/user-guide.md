@@ -57,14 +57,14 @@ Terms used in this guide:
 - *Linked* is the mode the UI shows with the link badge. The **Share with Default Account** command turns an independent account into a linked one.
 - For Codex, the *effective* account is the one this window uses now; the *selected* account is the one it will use after the next restart.
 
-Each card shows the account's display name and sign-in state, plus its email, plan and usage limits once they are known. Hover the avatar to see its directory.
+Each card shows the account's display name and sign-in state, plus its email, plan and usage limits once they are known. Hover the avatar to see its directory. Hover over a card or use Tab to focus it to reveal more actions, including Remove.
 
 Two kinds of refresh buttons:
 
 - The refresh button in the panel title bar rescans both account lists and reloads sign-in information.
 - The icons next to **All accounts** check usage limits. See [Read and refresh usage limits](#read-and-refresh-usage-limits).
 
-The footer at the bottom of the panel stays visible on every tab. Its buttons show versions, open this guide, reload the window, restart the extension host and open the GitHub repository. Your installed PlanSwap version appears below them.
+The footer at the bottom of the panel stays visible on every tab. Its buttons show versions, open this guide, reload the window, restart the extension host and open the GitHub repository. Your installed PlanSwap version appears to their right.
 
 ## Add and sign in to an account
 

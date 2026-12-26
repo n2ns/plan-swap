@@ -1358,10 +1358,6 @@ class Page {
       if (provider && a.kind === 'named') {
         iconButtons.append(withAction(toolbarButton('settings-gear', t('provider.edit'), () => (this.editingDir === a.dir ? (this.stopEdit(), this.render()) : this.startEdit(a))), 'editProvider'));
       }
-      // agy has one global sign-in, so only the current account's terminal runs as that account
-      if ((a.loggedIn || provider) && terminals && (this.mode !== 'agy' || a.isCurrent)) {
-        iconButtons.append(withAction(toolbarButton('terminal', t(`${this.mode}.terminalTitle`), () => this.send({ type: 'terminal', dir: a.dir })), 'terminal'));
-      }
       // Registered accounts with usage limits can be left out of recommendations (the host keeps the mark)
       if (!provider && this.tab.accounts.length > 1 && a.kind !== 'external' && a.usageEligible && !unavailable && !this.tab.hideRecommendation) {
         const excluded = a.recommendExcluded === true;
@@ -1383,6 +1379,10 @@ class Page {
             'remove',
           ),
         );
+      }
+      // agy has one global sign-in, so only the current account's terminal runs as that account
+      if ((a.loggedIn || provider) && terminals && (this.mode !== 'agy' || a.isCurrent)) {
+        iconButtons.append(withAction(toolbarButton('terminal', t(`${this.mode}.terminalTitle`), () => this.send({ type: 'terminal', dir: a.dir })), 'terminal'));
       }
     }
 
@@ -1716,7 +1716,7 @@ function installButton(mode: TabMode): HTMLElement {
 }
 
 function renderWelcome(): void {
-  welcome.replaceChildren(h('h2', {}, t('welcome.brand')), h('strong', {}, t('welcome.title')),
+  welcome.replaceChildren(h('h2', {}, t('welcome.title')),
     h('p', {}, t('welcome.hint')), ...MODES.map(installButton),
     onClick(h('vscode-button', { secondary: true, icon: 'refresh', 'data-action': 'redetect' }, t('welcome.retry')),
       () => send({ type: 'redetect', mode: 'claude' })));
@@ -1752,6 +1752,7 @@ const footerVersion = h('div', { class: 'extension-version' });
 function renderFooter(): void {
   footer.setAttribute('aria-label', t('tools.title'));
   footerVersion.textContent = t('footer.version', { version: __PLANSWAP_VERSION__ });
+  footerVersion.title = footerVersion.textContent;
   footer.replaceChildren(
     ...FOOTER_GROUPS.flatMap((group, index) => [
       index > 0 && h('span', { class: 'tools-sep', role: 'separator', 'aria-orientation': 'vertical' }),
@@ -1788,12 +1789,17 @@ function renderVersions(): void {
     ),
   );
 }
-app.after(versionsCard, footer, footerVersion);
+app.after(versionsCard, h('footer', {}, footer, footerVersion));
 
 // Re-translates everything built once; render() rebuilds the rest
 function applyLocale(): void {
   setLocale(state.locale);
-  for (const mode of MODES) tabLabels[mode].textContent = t(`tab.${mode}`);
+  for (const mode of MODES) {
+    const label = t(`tab.${mode}`);
+    tabLabels[mode].textContent = label;
+    tabButtons[mode].title = label;
+    tabButtons[mode].setAttribute('aria-label', label);
+  }
   tabBar.setAttribute('aria-label', t('tabs.ariaLabel'));
   renderWelcome();
   renderFooter();

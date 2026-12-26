@@ -656,6 +656,7 @@ async function recommendationToggle() {
   for (const mode of ['claude', 'codex']) {
     await page.evaluate((mode) => { window.preview.apply({ locale: 'en', width: 280, active: mode }); window.preview.clearMessages(); }, mode);
     const toggle = page.locator(`${row(mode, 'work')} [data-action="recommendExclude"]`);
+    await page.locator(row(mode, 'work')).hover();
     await toggle.click();
     assert.deepEqual(await page.evaluate(() => window.preview.messages), [{ type: 'recommendExclude', mode, dir: `/fixture/.${mode}-work`, excluded: true }]);
     await page.evaluate((mode) => {
@@ -1051,6 +1052,7 @@ async function interactions() {
   results.interactions.push('rename sent exact message and accepted host result');
 
   await page.evaluate(() => window.preview.clearMessages());
+  await page.locator(row('codex', 'work')).hover();
   await page.locator(`${row('codex', 'work')} [data-action="remove"]`).click();
   await page.locator(`${row('codex', 'work')} [data-action="confirmCancel"]`).click();
   assert.deepEqual(await page.evaluate(() => window.preview.messages), []);

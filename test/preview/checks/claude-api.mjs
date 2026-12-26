@@ -36,6 +36,7 @@ export async function run(ctx) {
 
   // Editing a preset: the endpoint is editable (no DeepSeek exception on Claude) and the cached list shows at once
   await page.evaluate(() => window.preview.clearMessages());
+  await deepseek.hover();
   await deepseek.locator('[data-action="editProvider"]').click();
   await page.waitForTimeout(100);
   const presetEdit = deepseek.locator('.provider-edit');
@@ -59,6 +60,7 @@ export async function run(ctx) {
   await presetEdit.locator('[data-action="cancelEdit"]').click();
   await step('Cancel closes the edit area', await deepseek.locator('.provider-edit').count() === 0);
   // A card without a saved key has nothing to send: no reminder on another endpoint
+  await local.hover();
   await local.locator('[data-action="editProvider"]').click();
   const localEdit = local.locator('.provider-edit');
   await localEdit.locator('.api-url input').fill('http://localhost:18080');
@@ -67,6 +69,7 @@ export async function run(ctx) {
 
   // Editing a custom endpoint: loads with the saved key, saves with mode claude
   await page.evaluate(() => window.preview.clearMessages());
+  await gateway.hover();
   await gateway.locator('[data-action="editProvider"]').click();
   await page.waitForTimeout(100);
   const load = await page.evaluate(() => window.preview.messages.at(-1));
@@ -93,6 +96,7 @@ export async function run(ctx) {
 
   // The edit area changes the service and shows the saved key on request
   await page.evaluate(() => window.preview.clearMessages());
+  await gateway.hover();
   await gateway.locator('[data-action="editProvider"]').click();
   const svcEdit = gateway.locator('.provider-edit');
   const fitsCard = () => gateway.evaluate((el) => [...el.querySelectorAll('.provider-edit, .api-fields, .api-key-notice, .api-service')].every((n) => n.scrollWidth <= n.clientWidth + 1));
