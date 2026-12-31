@@ -117,17 +117,19 @@ async function cardChecks(mode, locale, width) {
         boxShadow: style.boxShadow, backgroundImage: style.backgroundImage,
         actionsWrapHeight: rect(row.querySelector('.row-actions')).height,
         inlineActions: row.classList.contains('inline-actions'),
-        // The tag group wraps under the name only when avatar + name (+ icon-only buttons) + tags cannot share the line
+        // The tag group wraps under the name only when avatar + name (+ 12px more for the rename pencil) (+ icon-only
+        // buttons) + tags cannot share the line
         tagsWrappedNeedlessly: (() => {
           const tags = row.querySelector('.row-tags');
           if (!tags || !tags.childElementCount || rect(tags).top < rect(row.querySelector('.row-title')).bottom) return false;
           const head = row.querySelector('.row-head');
           const inline = head.querySelector('.row-actions');
           const need = rect(row.querySelector('.avatar')).width + 8 + rect(row.querySelector('.row-name')).width
+            + (row.querySelector('.rename-btn') ? 12 : 0)
             + (inline ? 8 + rect(inline).width : 0) + 8 + rect(tags).width;
           return need <= rect(head).width;
         })(),
-        // The hidden rename pencil takes no width: removing it must not move the tag group
+        // The hidden rename pencil itself takes no width (its room is padding): hiding it must not move the tag group
         pencilNeutral: (() => {
           const tags = row.querySelector('.row-tags'); const pencil = row.querySelector('.rename-btn');
           if (!tags?.childElementCount || !pencil) return true;

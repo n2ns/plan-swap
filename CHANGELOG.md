@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The rename pencil no longer covers the terminal button or the plan tag beside an account name that just fits its line.
+
 ## [0.8.1] - 2026-12-26
 
 ### Fixed

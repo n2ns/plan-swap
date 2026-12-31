@@ -335,11 +335,12 @@ html:lang(ko) { word-break: keep-all; }
 .row:hover .grip, .row:focus-visible .grip { opacity: 1; }
 /* Name line: the avatar and name take what they need (at most the whole line); the tag group (and icon-only buttons)
    follow at the right end and wrap onto the next line, still right-aligned, only when they do not fit beside the name */
-.row-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-.row-ident { flex: 1 1 auto; max-width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* The hidden rename pencil takes no width (see .rename-btn), so it never pushes the tags onto a new line; a name too
-   long for the line wraps 20px early instead, leaving the pencil room at the end of the line */
-.row-ident:has(.rename-btn) { max-width: calc(100% - 20px); }
+.row-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 8px; min-width: 0; }
+.row-ident { flex: 1 1 auto; max-width: 100%; margin-right: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The rename pencil reaches 20px past the name (see .rename-btn): the line's 8px gap and this 12px padding keep that
+   free, shown or not, so the pencil never covers the buttons or tags after the name; a name too long for the line
+   wraps 20px early for the same reason */
+.row-ident:has(.rename-btn) { max-width: calc(100% - 8px); padding-right: 12px; }
 /* When the name wraps, the avatar sticks to the top instead of floating in the middle */
 .row-ident > .avatar { align-self: flex-start; }
 .row-main { display: contents; }
@@ -369,8 +370,8 @@ html:lang(ko) { word-break: keep-all; }
   place-items: center;
   width: 16px;
   height: 16px;
-  /* The negative right margin cancels its 4px + 16px, so the line is laid out as if it were not there; when shown it
-     sits in the gap after the name, above the tags */
+  /* The negative right margin cancels its 4px + 16px, so it never wraps the name; it sits in the room that
+     .row-ident leaves after the name */
   margin: -2px -20px 0 4px;
   position: relative;
   z-index: 1;
@@ -436,7 +437,7 @@ html:lang(ko) { word-break: keep-all; }
 /* High contrast: the track is outlined with the theme's contrast border, so the bar length reads without color */
 .vscode-high-contrast .usage-track, .vscode-high-contrast-light .usage-track { background: transparent; box-shadow: 0 0 0 1px var(--vscode-contrastBorder, var(--ink)); }
 .vscode-high-contrast .usage-fill, .vscode-high-contrast-light .usage-fill { box-shadow: 0 0 0 1px var(--vscode-contrastBorder, var(--ink)); }
-.row-tags { flex: 0 1 auto; margin-left: auto; max-width: 100%; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.row-tags { flex: 0 1 auto; max-width: 100%; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .row-tags:empty { display: none; }
 .row-hint { grid-area: hint; color: var(--secondary); font-size: max(11px, 0.8em); margin-top: 4px; min-width: 0; overflow-wrap: anywhere; }
 .row-hint.provider-error { color: var(--error); }
