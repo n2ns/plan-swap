@@ -58,7 +58,7 @@ export interface AccountActionDeps<A extends AccountRef, S extends string> {
   /** Passed to the linking step, which ORs it with its own process check */
   linkBusy(account: A): () => boolean;
   /** The modal text of a conversion */
-  confirmText(action: 'share' | 'unshare', account: A, params: { label: string; dir: string }): string;
+  confirmText(action: 'share' | 'unshare', account: A, params: { label: string }): string;
   share(account: A, label: string, options: LinkOptions): MigrateReport;
   unshare(account: A): { removed: string[]; copied: string[]; skipped?: Array<{ file: string; reason: string }> };
   removal: {
@@ -118,7 +118,7 @@ export function createAccountActions<A extends AccountRef, S extends string>(dep
   };
   const confirmed = async (action: 'share' | 'unshare', account: A): Promise<boolean> => {
     const ok = t(`${action}.confirmButton`);
-    return await vscode.window.showWarningMessage(deps.confirmText(action, account, { label: labelOf(account), dir: account.dir }), { modal: true }, ok) === ok;
+    return await vscode.window.showWarningMessage(deps.confirmText(action, account, { label: labelOf(account) }), { modal: true }, ok) === ok;
   };
 
   return {

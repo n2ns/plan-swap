@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import type { StateMemento } from './fileState';
 import type { ShareReport } from './shareLinks';
 import { t } from './i18n';
+import { shortList } from './shareReport';
 import { knownFileLinks } from './platform';
 
 /** One linked account's check: the check-mode report and the sync groups a pull would change, or the error the check threw. */
@@ -109,7 +110,7 @@ export function describeLinkCheck(checks: readonly AccountCheck[]): { lines: str
     const parts = problems.map((p) => (p.kind === 'error'
       ? t('linkCheck.error', { error: p.entries[0] })
       : t(c.vendor === 'claude' && p.kind === 'defaultMissing' ? 'linkCheck.claudeDefaultMissing' : `linkCheck.${p.kind}`, {
-        list: (c.vendor === 'claude' && p.kind === 'mirror' ? [...new Set((c.mirror ?? []).map(syncGroupLabel))] : p.entries).join(t('common.nameSep')),
+        list: shortList(c.vendor === 'claude' && p.kind === 'mirror' ? [...new Set((c.mirror ?? []).map(syncGroupLabel))] : p.entries),
       })));
     lines.push(t('linkCheck.line', { name: c.label, notes: parts.join(t('common.listSep')) }));
   }

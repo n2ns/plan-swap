@@ -269,7 +269,7 @@ describe('Claude repair scope', POSIX_ONLY, () => {
         const warning = ctx.mock.method(window, 'showWarningMessage', async () => undefined);
         const deps = { claudeDirs: () => [dirs[0]], labelOf: () => 'naidou', linkNotices: new LinkCheckNotices(new MemoryMemento()) };
         await checkSharedInBackground('claude', deps);
-        assert.equal(info.mock.calls[0].arguments[0], '已为 naidou 补上默认账号的 MCP 服务器：n2n-nexus。新开的 Claude 对话即可使用。');
+        assert.equal(info.mock.calls[0].arguments[0], '已为 naidou 添加 MCP 服务器：n2n-nexus，新的 Claude 对话生效。');
         assert.equal(warning.mock.callCount(), 0, 'nothing left for Repair');
         const file = path.join(dirs[0], '.claude.json');
         fs.writeFileSync(file, JSON.stringify({ mcpServers: {} }));
@@ -291,8 +291,8 @@ describe('Claude repair scope', POSIX_ONLY, () => {
       fs.unlinkSync(path.join(dirs[1], 'rules'));
       const labels: Record<string, string> = { [dirs[0]]: 'naidou', [dirs[1]]: 'Xiaoni' };
       const expected = {
-        en: "Some Claude accounts differ from the default account. Repair brings them in line and never overwrites anything in the default account. naidou: differs from the default account in the settings of project /w; keeps its own skills/reverse-engineer-anything. Xiaoni: does not share rules with the default account; differs from the default account in the settings of project /w.",
-        'zh-cn': '有 Claude 账号与默认账号不一致。“修复”会让它们与默认账号保持一致，不会覆盖默认账号的任何内容。naidou：项目 /w 的设置与默认账号不同；使用自己的 skills/reverse-engineer-anything。Xiaoni：没有共享默认账号的 rules；项目 /w 的设置与默认账号不同。',
+        en: "Some Claude accounts are out of sync with the default account. Repair never overwrites the default account. naidou: the settings of project /w out of sync; keeps its own skills/reverse-engineer-anything. Xiaoni: missing rules; the settings of project /w out of sync.",
+        'zh-cn': '部分 Claude 账号未与默认账号同步。“修复”不会覆盖默认账号。naidou：项目 /w 的设置未同步；使用自己的 skills/reverse-engineer-anything。Xiaoni：缺少 rules；项目 /w 的设置未同步。',
       } as const;
       for (const locale of ['en', 'zh-cn'] as const) {
         await inLocale(locale, async () => {

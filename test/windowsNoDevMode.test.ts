@@ -77,7 +77,7 @@ describe('Windows without Developer Mode', () => {
     assert.equal(fs.existsSync(path.join(acc, 'history.jsonl')), false);
     assert.equal(isSharedClaudeAccount(acc), true);
     assert.match(describeShareReport(r), /Developer Mode/);
-    assert.match(describeShareReport(r), /copied once/);
+    assert.match(describeShareReport(r), /copied, not synced/);
   });
 
   test('copies never overwrite an existing account file', () => {
@@ -242,7 +242,7 @@ describe('Windows without Developer Mode', () => {
     assert.deepEqual(await askCopyFallback(home, 'Codex'), { copyConfig: false });
     assert.match(String(seen[2][0]), /config\.toml, AGENTS\.md, hooks\.json/);
     assert.deepEqual(seen[0].slice(1), [{ modal: true }, 'Copy files', 'Open Developer Settings', 'Skip']);
-    assert.match(String(seen[0][0]), /Switching accounts still works/);
+    assert.match(String(seen[0][0]), /Developer Mode is off/);
     assert.match(String(seen[0][0]), /settings\.json, CLAUDE\.md/);
   });
 

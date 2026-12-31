@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Messages about linking, Re-link and Repair are shorter, and a long list of skills or files is cut to three names and a count.
+
 ### Fixed
 
 - The rename pencil no longer covers the terminal button or the plan tag beside an account name that just fits its line.
