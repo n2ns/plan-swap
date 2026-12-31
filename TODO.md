@@ -2,6 +2,13 @@
 
 Open issues left over from the shared / independent accounts work (2026-09-26). Each item says what is known and what is still missing. Remove an item once it is done or decided.
 
+## Pending release step
+
+- **Publish 0.8.2 to Open VSX (2027-01-01).** The tag `v0.8.2` is pushed and the VS Code Marketplace has 0.8.2; Open VSX still has 0.8.1. Its job in CI run 53053688949 failed with "You must log in with Eclipse and sign the publisher agreement". Likely cause, not confirmed: the Eclipse Foundation has shut down part of its systems until 2027-01-04 ([status](https://www.eclipsestatus.io)), and signing the agreement is unavailable meanwhile; 0.8.1 was published on 2026-12-26 with the same account. Once the services are back and the user says so:
+  1. Check the publisher agreement on the Open VSX profile page. If it is still shown as required, the user signs it.
+  2. Rerun only the failed job: `gh run rerun 53053688949 --failed`. It needs the run's VSIX artifact, which expires on 2027-01-07 at 23:13 UTC; after that, rerun the whole workflow (the Marketplace job will then fail, since 0.8.2 is already there).
+  3. Confirm that Open VSX shows 0.8.2, then remove this item.
+
 ## Known gaps
 
 - **Claude usage query without the transcript scan (2026-12-26).** Verified on WSL with Claude Code 2.1.358 and two real accounts ([measurements](docs/research/claude-usage.md#transcript-scan-of-usage)). Not verified yet: native Windows (also through `claude.cmd`) and macOS, where one manual refresh must update the values and read no transcripts, and the changed build in a real editor.
