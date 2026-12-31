@@ -3,7 +3,7 @@
 // operations come in as AccountMessageOps. The tab-specific messages (switch, terminal, subscriptionCheck, enable,
 // reload, dismissBanner) stay in the modules, which call handleAccountMessage for the rest.
 import type { AccountsPanel } from './accountsPanel';
-import type { ProviderConfigError, ProviderErrorCode } from './codex/codexProvider';
+import type { ProviderConfigError, ProviderErrorCode } from './apiCards';
 import { t } from './i18n';
 import { errText } from './platform';
 import type { ApiCardInput, FromWebview, PanelMode } from './protocol';

@@ -13,8 +13,9 @@ import * as path from 'node:path';
 import { t } from './i18n';
 import { assertNotDefaultClaudeAncestor, checkMcpServersTarget, claudeIdentitySetting, copySettingsStripped, defaultDir, isDefaultClaudeDir, samePath, sameRealPath, strippedSettings, syncMcpServers } from './paths';
 import { comparablePath, fileLinksAvailable, lacksProcfs, normalizeStartTime, pidAlive, platformStartTimes, type StartTimeProbe, stripBom, isPlainObject } from './platform';
-import { CLAUDE_PROVIDER_FILES, ProviderConfigError, assertClaudeProviderFilesLocal, hasClaudeProviderMarker } from './claudeProvider';
-import { type ShareReport, type MigrateReport, lstatOrUndefined, linksTo, emptyReport, missingLinkResult, linkEntry, type LinkOptions, recordLink, record, mergeLines, markElsewhere, sameContent } from './shareLinks';
+import { ProviderConfigError } from './apiCards';
+import { CLAUDE_PROVIDER_FILES, assertClaudeProviderFilesLocal, hasClaudeProviderMarker } from './claudeProvider';
+import { type ShareReport, type MigrateReport, lstatOrUndefined, linksTo, emptyReport, missingLinkResult, addLinkReport, linkEntry, type LinkOptions, recordLink, record, mergeLines, markElsewhere, sameContent } from './shareLinks';
 import { moveEntry, freeName, type MergeCtx, rememberMove, mergeEntry, finalizeMerge, defaultFolder, copyTree, unlinkIfLinksTo, unlinkChildLinks } from './shareMerge';
 import { removeSyncBase } from './claudeSync';
 
@@ -504,16 +505,7 @@ export function migrateClaudeToShared(dir: string, accountName: string, procRoot
   }
 
   finalizeMerge(ctx);
-  const links = ensureClaudeLinks(dir, procRoot, options);
-  report.linked.push(...links.linked);
-  report.created.push(...links.created);
-  report.conflicts.push(...links.conflicts);
-  report.refused.push(...links.refused);
-  if (links.refusedNotes) report.refusedNotes = { ...links.refusedNotes };
-  if (links.busy) report.busy = [...links.busy];
-  if (links.failed) report.failed = [...links.failed];
-  if (links.copied) report.copied = [...links.copied];
-  if (links.noPrivilege) report.noPrivilege = [...new Set([...(report.noPrivilege ?? []), ...links.noPrivilege])];
+  addLinkReport(report, ensureClaudeLinks(dir, procRoot, options));
   return report;
 }
 

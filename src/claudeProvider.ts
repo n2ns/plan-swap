@@ -11,10 +11,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { checkBaseUrl, ProviderConfigError, type ProviderErrorCode } from './codex/codexProvider';
+import { checkBaseUrl, ProviderConfigError, type ProviderErrorCode } from './apiCards';
 import { closeLockFile, openLockFile } from './platform';
-
-export { ProviderConfigError, type ProviderErrorCode };
 
 /** Services a Claude API card can use, in the order the add form lists them: alphabetical by name, custom last. */
 export const CLAUDE_API_SERVICES = ['deepseek', 'kimi', 'ollama', 'openrouter', 'zai', 'custom'] as const;

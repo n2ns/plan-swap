@@ -698,6 +698,15 @@ describe('isSharedClaudeAccount on Windows', { skip: process.platform !== 'win32
 });
 
 describe('migrateClaudeToShared', SHARING, () => {
+  test('a broken child of the default skills is reported by the conversion too', POSIX_ONLY, () => {
+    const acc = accountDir('convert-broken');
+    fs.mkdirSync(path.join(def, 'skills'), { recursive: true });
+    fs.symlinkSync(path.join(home, 'absent'), path.join(def, 'skills', 'dangling'));
+    const report = migrateClaudeToShared(acc, 'convert-broken', fakeProc({}));
+    assert.deepEqual(report.unreadable, ['skills/dangling']);
+    assert.ok(describeShareReport(report).includes('skills/dangling'));
+  });
+
   test('links follow migrated targets when the account home is reached through a directory alias', async () => {
     const physicalHome = path.join(home, 'physical-home');
     const aliasHome = path.join(home, 'alias-home');

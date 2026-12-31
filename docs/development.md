@@ -10,6 +10,8 @@ Purpose: repository layout, build, test and release mechanics, localization term
 | `src/codex/` | Codex account, environment and restart modules. |
 | `src/agy/` | agy (Antigravity CLI) sign-in stores, saved accounts, switching, usage query and the agy tab wiring ([agy design](agy-design.md)). |
 | `src/platform.ts` | Shared platform detection, path comparison and file-link behavior. |
+| `src/accountActions.ts`, `src/panelMessages.ts` | Account operations and panel messages that Claude and Codex handle alike; each command module passes in its own guards, texts and conversions. |
+| `src/apiCards.ts`, `src/providerModels.ts`, `src/modelCache.ts` | API card error codes and endpoint check, model list request and model list cache, shared by Claude and Codex. |
 | `src/codex/codexWindows.ts`, `src/codex/codexMac.ts` | Native Windows environment persistence and macOS login-shell integration. |
 | `src/agy/agyLogin.ts` | agy's platform-specific sign-in stores and identity recognition. |
 | `src/codex/codexProvider.ts` | API card services (DeepSeek, presets, custom endpoints), recognition, local native configuration, safe creation/editing and provider configuration-sharing exclusions. |

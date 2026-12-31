@@ -12,7 +12,7 @@ import { LabelStore } from '../src/labels';
 import { ModelCache } from '../src/codex/modelCache';
 import type { FromWebview, ToWebview } from '../src/protocol';
 import { t } from '../src/i18n';
-import { makeTempHome, MemoryMemento, POSIX_ONLY } from './helpers';
+import { makeTempHome, MemoryMemento, POSIX_ONLY, SHARING } from './helpers';
 import { env, window } from './stubs/vscode';
 
 function harness() {
@@ -98,6 +98,25 @@ test('a missing required key, an unusable endpoint, an unknown service or an inv
       assert.equal(fs.existsSync(path.join(h.home, `.codex-${name}`)), false, name);
       assert.equal(h.store.find(name), undefined, name);
     }
+  } finally { h.close(); }
+});
+
+test('a failure after the folder was made removes it again, so the same name can be retried', SHARING, async () => {
+  const h = harness();
+  const dir = path.join(h.home, '.codex-retry');
+  const add = () => h.handle({ type: 'add', mode: 'codex', name: 'retry', shared: true, provider: deepseekCard });
+  try {
+    // The default plugins folder is a file: linking fails after the card files were written
+    fs.mkdirSync(path.join(h.home, '.codex'));
+    fs.writeFileSync(path.join(h.home, '.codex', 'plugins'), 'kept');
+    await add();
+    assert.ok((h.messages.at(-1) as { error?: string }).error);
+    assert.equal(fs.existsSync(dir), false);
+    assert.equal(h.store.find('retry'), undefined);
+    assert.equal(fs.readFileSync(path.join(h.home, '.codex', 'plugins'), 'utf8'), 'kept');
+    fs.unlinkSync(path.join(h.home, '.codex', 'plugins'));
+    await add();
+    assert.deepEqual(h.messages.at(-1), { type: 'addResult', mode: 'codex', error: undefined });
   } finally { h.close(); }
 });
 

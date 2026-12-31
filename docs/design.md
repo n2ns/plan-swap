@@ -49,8 +49,8 @@ Everything PlanSwap persists, for both vendors:
 | `claude.labels` | state file | `labels.ts` (`LabelStore`) | Claude rename; cleared on remove | `importOnce` |
 | `codex.accounts`, `codex.ignoredDirs` | state file | `codex/codexStore.ts` | as the Claude keys | `importOnce` |
 | `codex.labels` | state file | `labels.ts` | Codex rename; cleared on remove | `importOnce` |
-| `codex.modelCache` | state file | `codex/modelCache.ts` (`ModelCache`) | the model lists of the API card services by service id, with their fetch time: the keyless lists refreshed after activation and the lists a form loaded at a preset's endpoint; never a custom endpoint's | none |
-| `claude.modelCache` | state file | `claudeModelCache.ts` (`ClaudeModelCache`) | as `codex.modelCache`, for the Claude API card services (6.10) | none |
+| `codex.modelCache` | state file | `codex/modelCache.ts` (`ModelCache`, behavior in `modelCache.ts`) | the model lists of the API card services by service id, with their fetch time: the keyless lists refreshed after activation and the lists a form loaded at a preset's endpoint; never a custom endpoint's | none |
+| `claude.modelCache` | state file | `claudeModelCache.ts` (`ClaudeModelCache`, behavior in `modelCache.ts`) | as `codex.modelCache`, for the Claude API card services (6.10) | none |
 | `claude.recommendDismissed`, `codex.recommendDismissed` | state file | `recommend.ts` (`RecommendDismissals`) | the recommendation card's close button ([Features 2.2](features.md#22-recommended-account)): the current and recommended directories of the last closed card; dropped once that current account is above the threshold | none |
 | `claude.recommendExcluded`, `codex.recommendExcluded` | state file | `recommend.ts` (`RecommendExclusions`) | the row's exclude toggle ([Features 2.1](features.md#21-all-accounts-list)); the name is cleared on remove and when `syncWithDisk` prunes the account | none |
 | `claude.order`, `codex.order` | state file | `accountStore.ts` (`AccountStoreBase.setOrder`) | a card dragged or moved with Alt+Up / Alt+Down ([Features 2.1](features.md#21-all-accounts-list)): the names of the page's rows in the shown order; a removed or pruned account leaves it, an empty order deletes the entry | none |
@@ -170,7 +170,7 @@ The URI cannot reliably reveal which shell sent it. To prevent a WSL request del
 
 ### 6.3 Account removal and directory deletion (both vendors)
 
-Applies to Claude (`removeAccount` in `commands.ts`) and Codex (`removeAccount` in `codex/codexCommands.ts`); the rules for agents are in [AGENTS.md](../AGENTS.md#account-and-data-safety), user-visible steps in [Features](features.md#5-commands).
+Applies to Claude and Codex (`removeAccount` in `accountActions.ts`, with the guards and deletion functions of `commands.ts` and `codex/codexCommands.ts`); the rules for agents are in [AGENTS.md](../AGENTS.md#account-and-data-safety), user-visible steps in [Features](features.md#5-commands).
 
 1. Only named accounts can be removed. The panel's inline confirmation is the first confirmation; the Command Palette asks with a modal.
 2. Guards, checked before the first confirmation and again after every modal, because another window may have switched to or selected the account, or a terminal was opened, meanwhile:

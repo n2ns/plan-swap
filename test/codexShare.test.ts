@@ -543,6 +543,13 @@ describe('codexAccountBusy on Windows', { skip: !onWindows && 'Windows behavior'
 });
 
 describe('migrateCodexToShared', SHARING, () => {
+  test('a broken child of the default skills is reported by the conversion too', POSIX_ONLY, () => {
+    const acc = newAccount('a');
+    fs.mkdirSync(path.join(def, 'skills'), { recursive: true });
+    fs.symlinkSync(path.join(home, 'missing'), path.join(def, 'skills', 'gone'));
+    assert.deepEqual(migrateCodexToShared(acc, 'a', fakeProc({})).unreadable, ['skills/gone']);
+  });
+
   test('relative links keep external and migrated targets when the default directory is relocated', async () => {
     const relocated = path.join(home, 'profiles', 'main');
     fs.mkdirSync(path.dirname(relocated), { recursive: true });

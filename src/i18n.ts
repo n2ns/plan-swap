@@ -53,7 +53,7 @@ export function matchLocale(language: string): Locale {
 export const en = {
   'codex.provider.keyRequired': 'Enter an API key.',
   'codex.provider.dirExists': 'An API card requires a new directory: {dir}',
-  'codex.provider.createFailed': 'Could not create the API card. No account was selected. Check the new directory before retrying: {dir}',
+  'codex.provider.createFailed': 'Could not create the API card. No account was selected. If this folder exists, check it before retrying: {dir}',
   'codex.provider.seedSkipped': 'Some default settings were not copied: {list}',
   'codex.provider.unavailable': 'The API card configuration is invalid or incomplete: {reason}',
   'codex.provider.editFailed': 'Could not save the API card configuration.',
@@ -518,7 +518,7 @@ export type MessageKey = keyof typeof en;
 export const zhCn: Record<MessageKey, string> = {
   'codex.provider.keyRequired': '请输入 API Key。',
   'codex.provider.dirExists': 'API 卡片需要使用新目录：{dir}',
-  'codex.provider.createFailed': '无法创建 API 卡片，未更改已选择账号。重试前请检查新目录：{dir}',
+  'codex.provider.createFailed': '无法创建 API 卡片，未更改已选择账号。如果此目录存在，请检查后再重试：{dir}',
   'codex.provider.seedSkipped': '部分默认设置未复制：{list}',
   'codex.provider.unavailable': 'API 卡片配置无效或不完整：{reason}',
   'codex.provider.editFailed': '无法保存 API 卡片配置。',
@@ -965,7 +965,7 @@ export const zhCn: Record<MessageKey, string> = {
 export const zhTw: Record<MessageKey, string> = {
   'codex.provider.keyRequired': '請輸入 API Key。',
   'codex.provider.dirExists': 'API 卡片需要使用新目錄：{dir}',
-  'codex.provider.createFailed': '無法建立 API 卡片，未變更已選擇帳號。重試前請檢查新目錄：{dir}',
+  'codex.provider.createFailed': '無法建立 API 卡片，未變更已選擇帳號。如果此目錄存在，請檢查後再重試：{dir}',
   'codex.provider.seedSkipped': '部分預設設定未複製：{list}',
   'codex.provider.unavailable': 'API 卡片設定無效或不完整：{reason}',
   'codex.provider.editFailed': '無法儲存 API 卡片設定。',
@@ -1412,7 +1412,7 @@ export const zhTw: Record<MessageKey, string> = {
 export const es: Record<MessageKey, string> = {
   'codex.provider.keyRequired': 'Introduzca una clave API.',
   'codex.provider.dirExists': 'La tarjeta API requiere un directorio nuevo: {dir}',
-  'codex.provider.createFailed': 'No se pudo crear la tarjeta API. No se cambió la cuenta seleccionada. Revise el nuevo directorio antes de reintentarlo: {dir}',
+  'codex.provider.createFailed': 'No se pudo crear la tarjeta API. No se cambió la cuenta seleccionada. Si esta carpeta existe, revísela antes de reintentarlo: {dir}',
   'codex.provider.seedSkipped': 'No se copiaron algunos ajustes predeterminados: {list}',
   'codex.provider.unavailable': 'La configuración de la tarjeta API no es válida o está incompleta: {reason}',
   'codex.provider.editFailed': 'No se pudo guardar la configuración de la tarjeta API.',
@@ -1843,7 +1843,7 @@ export const es: Record<MessageKey, string> = {
 export const ja: Record<MessageKey, string> = {
   'codex.provider.keyRequired': 'API キーを入力してください。',
   'codex.provider.dirExists': 'API カードには新しいディレクトリが必要です: {dir}',
-  'codex.provider.createFailed': 'API カードを作成できませんでした。選択されたアカウントは変更されていません。再試行前に新しいディレクトリを確認してください: {dir}',
+  'codex.provider.createFailed': 'API カードを作成できませんでした。選択されたアカウントは変更されていません。このフォルダーが存在する場合は、確認してから再試行してください: {dir}',
   'codex.provider.seedSkipped': '一部の既定設定はコピーされませんでした: {list}',
   'codex.provider.unavailable': 'API カードの設定が無効または不完全です: {reason}',
   'codex.provider.editFailed': 'API カードの設定を保存できませんでした。',
@@ -2274,7 +2274,7 @@ export const ja: Record<MessageKey, string> = {
 export const ko: Record<MessageKey, string> = {
   'codex.provider.keyRequired': 'API 키를 입력하세요.',
   'codex.provider.dirExists': 'API 카드에는 새 디렉터리가 필요합니다: {dir}',
-  'codex.provider.createFailed': 'API 카드를 만들 수 없습니다. 선택된 계정은 변경되지 않았습니다. 다시 시도하기 전에 새 디렉터리를 확인하세요: {dir}',
+  'codex.provider.createFailed': 'API 카드를 만들 수 없습니다. 선택된 계정은 변경되지 않았습니다. 이 폴더가 있으면 확인한 후 다시 시도하세요: {dir}',
   'codex.provider.seedSkipped': '일부 기본 설정을 복사하지 않았습니다: {list}',
   'codex.provider.unavailable': 'API 카드 설정이 올바르지 않거나 불완전합니다: {reason}',
   'codex.provider.editFailed': 'API 카드 설정을 저장할 수 없습니다.',

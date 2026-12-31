@@ -27,9 +27,10 @@ import { EXTERNAL_NAME, labelFor, type LabelStore } from './labels';
 import { findSameDir, samePath } from './paths';
 import type { PanelMode } from './protocol';
 import {
-  CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND, CODEX_REFRESH_ALL_USAGE_COMMAND, REFRESH_USAGE_COMMAND, type StatusBar,
+  CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND, CODEX_REFRESH_ALL_USAGE_COMMAND, REFRESH_USAGE_COMMAND,
   claudeUsageFailureText, codexUsageFailureText, formatDuration, liveCodexUsage, relativeReset,
-} from './statusBar';
+} from './usageText';
+import type { StatusBar } from './statusBar';
 import { UsageCooldown } from './usageCooldown';
 import { LowUsageNotices, type NoticeProduct, type NoticeWindow } from './usageNotices';
 import { OtherAccountChecks } from './usageOthers';

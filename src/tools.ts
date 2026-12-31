@@ -20,7 +20,7 @@ import { describeShareReport, type ShareReportLike } from './shareReport';
 import { accountProblems, announcementKeys, describeLinkCheck, isFixable, type AccountCheck, type LinkCheckNotices } from './linkCheck';
 import type { PanelMode, ToolId } from './protocol';
 import { getLocale, joinSentences, LOCALE_INFO, t } from './i18n';
-import { CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND, CODEX_REFRESH_ALL_USAGE_COMMAND, REFRESH_USAGE_COMMAND } from './statusBar';
+import { CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND, CODEX_REFRESH_ALL_USAGE_COMMAND, REFRESH_USAGE_COMMAND } from './usageText';
 import { isWindows, errText } from './platform';
 import { localCli } from './findCli';
 import { accountTerminalShell, bundledPathAssignment } from './terminalShell';

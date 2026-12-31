@@ -10,7 +10,7 @@ import { PassThrough } from 'node:stream';
 import type * as vscode from 'vscode';
 import { activate } from '../src/extension';
 import { setLocale, t } from '../src/i18n';
-import { CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND } from '../src/statusBar';
+import { CLAUDE_REFRESH_ALL_USAGE_COMMAND, CLAUDE_REFRESH_USAGE_COMMAND } from '../src/usageText';
 import { commands, extensions, statusBarItems, resetConfig, setConfig, window } from './stubs/vscode';
 import { makeTempHome, MemoryMemento, POSIX_ONLY, withEnv, type TempHome } from './helpers';
 

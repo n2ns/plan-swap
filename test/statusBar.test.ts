@@ -5,9 +5,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   StatusBar,
-  backgroundIdFor, statusBarSettings, codexUsageFailureText, codexUsageParts, escapeHtml, liveCodexUsage, relativeReset, remainingOf, shortWindow,
+  backgroundIdFor, statusBarSettings, codexUsageParts, escapeHtml, remainingOf, shortWindow,
   refreshLink, statusAccessibilityLabel, statusText, usageBar, usageTable, windowRow, lowestWindow, productPart,
 } from '../src/statusBar';
+import { codexUsageFailureText, liveCodexUsage, relativeReset } from '../src/usageText';
 import { productVisibility } from '../src/productVisibility';
 import { AccountStore } from '../src/accounts';
 import { CodexAccountStore } from '../src/codex/codexStore';

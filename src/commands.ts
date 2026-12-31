@@ -34,13 +34,14 @@ import { currentDir, isExplicitConfigDir, setConfigDir, settingEnv, workspaceCon
 import type { AccountStore } from './accounts';
 import { claudeCardLabel, claudeProviderErrorText, sharedFlag, type AccountsPanel } from './accountsPanel';
 import {
-  CLAUDE_API_SERVICES, CLAUDE_SERVICE_INFO, ProviderConfigError, claudeModelsUrl, createClaudeProviderConfig, editClaudeProviderConfig,
+  CLAUDE_API_SERVICES, CLAUDE_SERVICE_INFO, claudeModelsUrl, createClaudeProviderConfig, editClaudeProviderConfig,
   hasClaudeProviderMarker, readClaudeProviderEditState, readClaudeProviderInfo, readClaudeProviderKey, validateClaudeProviderConfig,
   type ClaudeApiService,
 } from './claudeProvider';
 import type { ClaudeModelCache } from './claudeModelCache';
-import { checkBaseUrl } from './codex/codexProvider';
-import { fetchModels, ModelListError } from './codex/providerModels';
+import { createAccountActions } from './accountActions';
+import { checkBaseUrl, ProviderConfigError } from './apiCards';
+import { fetchModels } from './providerModels';
 import type { StatusBar } from './statusBar';
 import { labelFor, sameName, type LabelStore, EXTERNAL_NAME } from './labels';
 import type { RecommendExclusions } from './recommend';
@@ -87,8 +88,9 @@ export interface Deps {
 /**
  * Claude account commands and the Claude page's panel handler. The host is authoritative: every panel `dir` is
  * re-resolved with panel.resolve and every new name checked with validateName; frontend checks are only hints. The
- * messages both tabs handle alike go through panelMessages.handleAccountMessage with this module's operations.
- * QuickPick items, messages and terminal names use the display name (labelFor); logic uses name / dir.
+ * messages both tabs handle alike go through panelMessages.handleAccountMessage with this module's operations; rename,
+ * share / unshare, remove, providerModels and saveProvider are createAccountActions (src/accountActions.ts) with this
+ * module's guards, texts and conversions. QuickPick items, messages and terminal names use the display name (labelFor); logic uses name / dir.
  *
  * - Switch: the panel asks a modal first unless planswap.claude.confirmSwitch is off (the Command Palette pick is the
  *   confirmation); a missing non-default folder is an error; a shared account is re-linked and mirrored first (problems
@@ -176,19 +178,6 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
     return picked?.account;
   }
 
-  // Rename: only named rows (the default and external rows cannot be renamed); label equal to name clears the alias
-  async function rename(dir: string, label: string): Promise<string | undefined> {
-    const account = panel.resolve(MODE, dir);
-    if (!account || account.kind !== 'named') return undefined;
-    const existing = store.all().map((a) => ({ name: a.name, label: labelOf(a) }));
-    const error = labels.validate(label, account.name, existing);
-    if (error) return error;
-    const value = label.trim();
-    await labels.set(account.name, value === account.name ? undefined : value);
-    refreshUi();
-    return undefined;
-  }
-
   async function switchTo(account: Account): Promise<boolean> {
     if (isCurrent(account)) return true;
     if (account.name !== DEFAULT_NAME && !fs.existsSync(account.dir)) {
@@ -274,60 +263,6 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
 
   const isService = (value: string): value is ClaudeApiService => (CLAUDE_API_SERVICES as readonly string[]).includes(value);
   const badText = (value: string): boolean => /\s|[\x00-\x1f\x7f]/u.test(value);
-
-  // The model list for a form: DeepSeek's fixed list, otherwise GET <claudeModelsUrl>/models with the key typed in the
-  // form, or the saved key of the card being edited (dir) when none was typed. Errors name only the status or the cause
-  async function listProviderModels(msg: { service: string; baseUrl?: string; key: string; dir?: string }): Promise<{ models?: string[]; error?: string }> {
-    if (!isService(msg.service)) return { error: claudeProviderErrorText('format') };
-    const info = CLAUDE_SERVICE_INFO[msg.service];
-    if (info.models) return { models: [...info.models] };
-    let baseUrl: string;
-    let key = msg.key.trim();
-    try {
-      baseUrl = checkBaseUrl(msg.baseUrl?.trim() || info.baseUrl);
-      if (!key && msg.dir) {
-        // A saved key goes only to its own card's service; another service is asked with the typed key alone. A
-        // changed endpoint is the user's choice: it gets the saved key, and the edit form says so. The placeholder of
-        // a keyless card does not count as a key
-        const card = panel.resolve(MODE, msg.dir);
-        if (card?.kind === 'named' && hasClaudeProviderMarker(card.dir)) {
-          const saved = readClaudeProviderEditState(card.dir);
-          if (saved.hasKey && saved.service === msg.service) key = readClaudeProviderKey(card.dir);
-        }
-      }
-    } catch (err) {
-      return { error: claudeProviderErrorText(err instanceof ProviderConfigError ? err.code : 'file') };
-    }
-    if (badText(key)) return { error: claudeProviderErrorText('key') };
-    try {
-      const models = await fetchModels(claudeModelsUrl(msg.service, baseUrl), key, undefined, { anthropic: true });
-      // A preset's list at its own endpoint is the service's list: keep it for the next form
-      if (msg.service !== 'custom' && baseUrl === info.baseUrl) {
-        void deps.modelCache?.set(msg.service, models).then(() => panel.refresh()).catch(() => undefined);
-      }
-      return { models };
-    } catch (err) {
-      const e = err instanceof ModelListError ? err : new ModelListError('network');
-      return { error: e.code === 'http' ? t('codex.provider.modelsHttp', { status: e.status ?? 0 }) : t(e.code === 'format' ? 'codex.provider.modelsFormat' : 'codex.provider.modelsNetwork') };
-    }
-  }
-
-  // The edit form's values; key '' keeps the saved key, an empty endpoint keeps the saved one. Errors carry no config text
-  async function saveProvider(account: Account, msg: { model: string; baseUrl?: string; key: string; service?: string }): Promise<string | undefined> {
-    try {
-      if (msg.service !== undefined && !isService(msg.service)) return claudeProviderErrorText('format');
-      const before = readClaudeProviderEditState(account.dir);
-      const registered = store.find(account.name);
-      if (!registered || !samePath(registered.dir, account.dir)) return claudeProviderErrorText('changed');
-      const baseUrl = msg.baseUrl?.trim() || undefined;
-      editClaudeProviderConfig(account.dir, { service: msg.service as ClaudeApiService | undefined, model: msg.model.trim(), key: msg.key.trim(), baseUrl }, before.revision);
-      return undefined;
-    } catch (err) {
-      return joinSentences(t('codex.provider.editFailed'), claudeProviderErrorText(err instanceof ProviderConfigError ? err.code : 'write'));
-    } finally {
-      refreshUi();
-    }
-  }
 
   // An API card: the form's fields are checked before anything is created, and the card always gets a NEW folder (an
   // existing one is never adopted). A failure after the folder was made deletes it again (deleteAccountDir only)
@@ -425,83 +360,6 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
     }
   }
 
-  // Converts an independent account to a shared one after a modal confirmation
-  async function shareAccount(account: Account): Promise<void> {
-    if (account.name === DEFAULT_NAME || isSharedClaudeAccount(account.dir)) return;
-    if (!providerReady(account)) return;
-    if (inUse(account)) {
-      void vscode.window.showWarningMessage(t('share.current', { label: labelOf(account) }));
-      return;
-    }
-    const ok = t('share.confirmButton');
-    const picked = await vscode.window.showWarningMessage(t(isCard(account) ? 'claude.provider.shareConfirm' : 'share.confirm', { label: labelOf(account), dir: account.dir }), { modal: true }, ok);
-    if (picked !== ok) return;
-    // Re-checked after the modal: another window may have switched to the account meanwhile
-    if (inUse(account)) {
-      void vscode.window.showWarningMessage(t('share.current', { label: labelOf(account) }));
-      return;
-    }
-    if (busy(account)) {
-      void vscode.window.showWarningMessage(t('share.busy', { name: labelOf(account) }));
-      return;
-    }
-    const linkOptions = await askCopyFallback(account.dir, 'Claude');
-    // The Windows fallback can show another modal; every account guard must hold after it too.
-    const registered = store.find(account.name);
-    if (!registered || !samePath(registered.dir, account.dir)) {
-      refreshUi();
-      return;
-    }
-    if (inUse(account)) {
-      void vscode.window.showWarningMessage(t('share.current', { label: labelOf(account) }));
-      return;
-    }
-    if (busy(account)) {
-      void vscode.window.showWarningMessage(t('share.busy', { name: labelOf(account) }));
-      return;
-    }
-    try {
-      if (!providerReady(account)) return;
-      const report = migrateClaudeToShared(account.dir, account.name, procRoot, labelOf(account), { ...linkOptions, busy: linkBusy(account) });
-      syncClaudeInto(defaultJson(), account.dir);
-      void vscode.window.showInformationMessage(t(isSharedClaudeAccount(account.dir) ? 'share.done' : 'share.incomplete', { label: labelOf(account), summary: describeShareReport(report) || t('share.nothingElse') }));
-    } catch (err) {
-      void vscode.window.showErrorMessage(t('share.failed', { label: labelOf(account), error: errText(err) }));
-    }
-    refreshUi();
-  }
-
-  // Converts a shared account back to an independent one after a modal confirmation; history stays in the default dir
-  async function unshareAccount(account: Account): Promise<void> {
-    if (account.name === DEFAULT_NAME || !isSharedClaudeAccount(account.dir)) return;
-    if (!providerReady(account)) return;
-    if (inUse(account)) {
-      void vscode.window.showWarningMessage(t('unshare.current', { label: labelOf(account) }));
-      return;
-    }
-    const ok = t('unshare.confirmButton');
-    const picked = await vscode.window.showWarningMessage(t(isCard(account) ? 'claude.provider.unshareConfirm' : 'unshare.confirm', { label: labelOf(account), dir: account.dir }), { modal: true }, ok);
-    if (picked !== ok) return;
-    if (inUse(account)) {
-      void vscode.window.showWarningMessage(t('unshare.current', { label: labelOf(account) }));
-      return;
-    }
-    if (busy(account)) {
-      void vscode.window.showWarningMessage(t('share.busy', { name: labelOf(account) }));
-      return;
-    }
-    try {
-      if (!providerReady(account)) return;
-      const r = makeClaudeIndependent(defaultJson(), account.dir);
-      void vscode.window.showInformationMessage(
-        t('unshare.done', { label: labelOf(account), removed: r.removed.length, copied: r.copied.join(', ') || t('unshare.nothingCopied') }),
-      );
-    } catch (err) {
-      void vscode.window.showErrorMessage(t('unshare.failed', { label: labelOf(account), error: errText(err) }));
-    }
-    refreshUi();
-  }
-
   const logout = deps.logoutClaude ?? ((dir: string) => logoutClaude(dir, { env: settingEnv(), fallback: deps.bundledClaude }));
   // macOS: `claude auth logout` for the account; true when it succeeded or the user chose to delete anyway. The detail
   // is an error message, exit code or timeout, never CLI output
@@ -519,59 +377,38 @@ export function registerCommands(deps: Deps): vscode.Disposable[] {
     return answer === anyway;
   }
 
-  // confirmed: the panel already did an inline confirmation; Command Palette entries need a modal confirmation
-  async function removeAccount(account: Account, confirmed: boolean): Promise<void> {
-    if (account.name === DEFAULT_NAME || !store.find(account.name)) return;
-    // Capture the display name before its alias is cleared, so the prompts below still show it
-    const label = labelOf(account);
-    // Re-checked after every modal: another window may have switched to the account, or a terminal was opened meanwhile
-    const blocked = (): boolean => {
-      // The current account cannot be deleted; switch to another account first
-      if (inUse(account)) {
-        void vscode.window.showWarningMessage(t('claude.removeCurrent', { label }));
-        return true;
-      }
-      // A running Claude process of this account would keep writing into the directory offered for deletion
-      if (busy(account)) {
-        void vscode.window.showWarningMessage(t('share.busy', { name: label }));
-        return true;
-      }
-      return false;
-    };
-    if (blocked()) return;
-    if (!confirmed) {
-      const deleteLabel = t('common.delete');
-      const ok = await vscode.window.showWarningMessage(t('claude.removeConfirm', { label }), { modal: true }, deleteLabel);
-      if (ok !== deleteLabel || blocked()) return;
-    }
-
-    const shared = sharedFlag(() => isSharedClaudeAccount(account.dir)) === true;
-    await store.remove(account.name);
-    await labels.remove(account.name);
-    await exclusions?.remove(account.name);
-    refreshUi();
-
-    const detail = t(shared ? 'claude.removeDirDetailShared' : 'claude.removeDirDetail');
-    const deleteDirLabel = t('common.deleteDir');
-    const delDir = await vscode.window.showWarningMessage(
-      t('account.removeDirPrompt', { label, dir: account.dir }),
-      { modal: true, detail },
-      deleteDirLabel,
-    );
-    if (delDir !== deleteDirLabel || blocked()) return;
-    // macOS: the sign-in lives in the Keychain under a name derived from the folder and would outlive it, so a later
-    // account in the same folder would start signed in. Only for a deletion that goes ahead (a refused one keeps it)
-    if (isMac() && !isCard(account) && checkSafeToDelete(account.dir) === undefined) {
-      if (!(await signOutBeforeDelete(account, label)) || blocked()) return;
-    }
-    try {
-      await deleteAccountDir(account.dir);
-      // The directory is gone; stop ignoring it so a recreated directory is auto-discovered again
-      await store.unignore(account.dir);
-    } catch (err) {
-      void vscode.window.showErrorMessage(t('account.deleteDirFailed', { error: errText(err) }));
-    }
-  }
+  const signOutFirst = (account: Account): boolean => isMac() && !isCard(account) && checkSafeToDelete(account.dir) === undefined;
+  // The operations both vendors carry out alike, with the Claude guards, texts and conversions
+  const { rename, listProviderModels, saveProvider, shareAccount, unshareAccount, removeAccount } = createAccountActions<Account, ClaudeApiService>({
+    mode: MODE, vendor: 'Claude', defaultName: DEFAULT_NAME, panel, store, labels, exclusions, refresh: refreshUi,
+    cards: {
+      isCard: hasClaudeProviderMarker, isService,
+      info: (service) => ({ baseUrl: CLAUDE_SERVICE_INFO[service].baseUrl, fixedModels: CLAUDE_SERVICE_INFO[service].models }),
+      fetchModels: (service, baseUrl, key) => fetchModels(claudeModelsUrl(service, baseUrl), key, undefined, { anthropic: true }),
+      cacheModels: async (service, models) => deps.modelCache?.set(service, models),
+      errorText: claudeProviderErrorText, readKey: readClaudeProviderKey, readEditState: readClaudeProviderEditState,
+      // An empty endpoint keeps the saved one
+      edit: (dir, fields, before) => editClaudeProviderConfig(dir, { ...fields, baseUrl: fields.baseUrl || undefined }, before.revision),
+    },
+    ready: providerReady, isShared: isSharedClaudeAccount, inUse, busy, linkBusy,
+    busyText: (_account, label) => t('share.busy', { name: label }),
+    confirmText: (action, account, params) => t(isCard(account) ? `claude.provider.${action}Confirm` : `${action}.confirm`, params),
+    share: (account, label, options) => {
+      const report = migrateClaudeToShared(account.dir, account.name, procRoot, label, options);
+      syncClaudeInto(defaultJson(), account.dir);
+      return report;
+    },
+    unshare: (account) => makeClaudeIndependent(defaultJson(), account.dir),
+    removal: {
+      inUseText: (account, label) => (inUse(account) ? t('claude.removeCurrent', { label }) : undefined),
+      confirmText: (label) => t('claude.removeConfirm', { label }),
+      detail: (shared) => t(shared ? 'claude.removeDirDetailShared' : 'claude.removeDirDetail'),
+      // macOS: the sign-in lives in the Keychain under a name derived from the folder and would outlive it, so a later
+      // account in the same folder would start signed in. Only for a deletion that goes ahead (a refused one keeps it)
+      beforeDelete: async (account, label) => !signOutFirst(account) || signOutBeforeDelete(account, label),
+      deleteDir: deleteAccountDir,
+    },
+  });
 
   function openTerminal(account: Account): void {
     const isDefault = account.name === DEFAULT_NAME;

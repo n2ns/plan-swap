@@ -228,7 +228,7 @@ const remainingPercent = (w: UsageWindowView): number => Number((100 - w.usedPer
 type DurationFormatConstructor = new (locale: string, options: { style: string }) => { format(duration: Record<string, number>): string };
 
 // Time until a reset as a short duration in the panel language with the two largest units, a zero unit left out
-// ("2d 5h" / "2天5小时", "5h 20m", "45m"), rounded up to the minute; the same rules as relativeReset in src/statusBar.ts.
+// ("2d 5h" / "2天5小时", "5h 20m", "45m"), rounded up to the minute; the same rules as relativeReset in src/usageText.ts.
 function relativeTime(epochSeconds: number): string {
   const total = Math.max(1, Math.ceil((epochSeconds * 1000 - Date.now()) / 60000));
   const days = Math.floor(total / 1440), hours = Math.floor((total % 1440) / 60), minutes = total % 60;

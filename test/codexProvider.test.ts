@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  API_SERVICES, SERVICE_INFO, checkBaseUrl, createProviderConfig, editProviderConfig, preserveProviderConfig, PROVIDER_FILES, ProviderConfigError,
+  API_SERVICES, SERVICE_INFO, createProviderConfig, editProviderConfig, preserveProviderConfig, PROVIDER_FILES,
   readProviderEditState, readProviderKey, readProviderInfo, validateProviderConfig,
 } from '../src/codex/codexProvider';
+import { checkBaseUrl, ProviderConfigError } from '../src/apiCards';
 import { ModelCache } from '../src/codex/modelCache';
 import { copyCodexSeed } from '../src/codex/codexPaths';
 import { copyCodexIndependent, ensureCodexLinks, isSharedCodexAccount, makeCodexIndependent, migrateCodexToShared } from '../src/codex/codexShare';

@@ -53,6 +53,20 @@ export function emptyReport(): ShareReport {
   return { linked: [], created: [], conflicts: [], refused: [] };
 }
 
+/** Adds the report of a conversion's final linking step to the conversion's own: every kind of entry describeShareReport names */
+export function addLinkReport(report: MigrateReport, links: ShareReport): void {
+  report.linked.push(...links.linked);
+  report.created.push(...links.created);
+  report.conflicts.push(...links.conflicts);
+  report.refused.push(...links.refused);
+  if (links.refusedNotes) report.refusedNotes = { ...links.refusedNotes };
+  if (links.busy) report.busy = [...links.busy];
+  if (links.failed) report.failed = [...links.failed];
+  if (links.copied) report.copied = [...links.copied];
+  if (links.noPrivilege) report.noPrivilege = [...new Set([...(report.noPrivilege ?? []), ...links.noPrivilege])];
+  if (links.unreadable) report.unreadable = [...links.unreadable];
+}
+
 export type LinkResult = 'linked' | 'ok' | 'conflict' | 'noprivilege' | 'failed';
 
 /** Read-only mode of linkEntry: fileLinks says whether Windows file links work (it cannot be probed without writing);

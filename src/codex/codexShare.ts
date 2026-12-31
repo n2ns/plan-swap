@@ -12,7 +12,7 @@ import { t } from '../i18n';
 import { realPathInside, samePath, sameRealPath } from '../paths';
 import { comparablePath, fileLinksAvailable, isWindows, lacksProcfs, platformProcessNames, type ProcessNameProbe } from '../platform';
 import {
-  type MigrateReport, type ShareReport, type LinkOptions, emptyReport, linkEntry, linksTo, lstatOrUndefined, markElsewhere, mergeLines,
+  type MigrateReport, type ShareReport, type LinkOptions, addLinkReport, emptyReport, linkEntry, linksTo, lstatOrUndefined, markElsewhere, mergeLines,
   missingLinkResult, record, recordLink, sameContent,
 } from '../shareLinks';
 import { type MergeCtx, copyTree, defaultFolder, finalizeMerge, freeName, mergeEntry, moveEntry, rememberMove, unlinkChildLinks, unlinkIfLinksTo } from '../shareMerge';
@@ -505,16 +505,7 @@ export function migrateCodexToShared(dir: string, accountName: string, procRoot 
   }
 
   finalizeMerge(ctx);
-  const links = ensureCodexLinks(dir, options, procRoot);
-  report.linked.push(...links.linked);
-  report.created.push(...links.created);
-  report.conflicts.push(...links.conflicts);
-  report.refused.push(...links.refused);
-  if (links.refusedNotes) report.refusedNotes = { ...links.refusedNotes };
-  if (links.busy) report.busy = [...links.busy];
-  if (links.copied) report.copied = [...links.copied];
-  if (links.failed) report.failed = [...links.failed];
-  if (links.noPrivilege) report.noPrivilege = [...new Set([...(report.noPrivilege ?? []), ...links.noPrivilege])];
+  addLinkReport(report, ensureCodexLinks(dir, options, procRoot));
   return report;
 }
 

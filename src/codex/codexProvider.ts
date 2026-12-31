@@ -1,6 +1,6 @@
 // PlanSwap-owned Codex API cards (DeepSeek, the other presets of API_SERVICES and custom Responses endpoints). Native
 // config.toml holds the plaintext key; no auth.json reads,
-// runtime vscode import or network calls (the model list is providerModels.ts); a saved key leaves this module only
+// runtime vscode import or network calls (the model list is src/providerModels.ts); a saved key leaves this module only
 // through readProviderKey, for that request. Public status and edit snapshots
 // are secret-free. Editing replaces only the model and key values in place; unrelated native settings are kept as
 // they are, and owned fields in unsupported forms are reported, never overwritten. A service change writes the owned
@@ -8,6 +8,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { checkBaseUrl, ProviderConfigError, type ProviderErrorCode } from '../apiCards';
 import { t } from '../i18n';
 import { closeLockFile, openLockFile } from '../platform';
 import { DEEPSEEK_CATALOG } from './deepseekCatalog';
@@ -26,7 +27,7 @@ export type DeepSeekModel = typeof DEEPSEEK_MODELS[number];
 // In the order the add form lists them: alphabetical by name, the custom endpoint last
 export const API_SERVICES = ['deepseek', 'kimi', 'lmstudio', 'ollama', 'openrouter', 'xai', 'zai', 'custom'] as const;
 export type ApiService = typeof API_SERVICES[number];
-// publicModels: the service lists its models without a key, so modelCache.ts refreshes it in the background
+// publicModels: the service lists its models without a key, so src/modelCache.ts refreshes it in the background
 export const SERVICE_INFO: Record<ApiService, { name: string; baseUrl?: string; keyRequired: boolean; publicModels?: boolean }> = {
   deepseek: { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/', keyRequired: true },
   openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', keyRequired: true, publicModels: true },
@@ -40,13 +41,6 @@ export const SERVICE_INFO: Record<ApiService, { name: string; baseUrl?: string; 
 // The provider table id of every non-DeepSeek card; Codex reserves openai, ollama and lmstudio
 const GENERIC_PROVIDER = 'planswap';
 export const PROVIDER_FILES = ['.planswap-provider.json', 'config.toml', 'models.json'] as const;
-export type ProviderErrorCode = 'marker' | 'unmanaged' | 'file' | 'format' | 'model' | 'key' | 'url' | 'catalog' | 'changed' | 'exists' | 'write';
-export class ProviderConfigError extends Error {
-  constructor(readonly code: ProviderErrorCode) {
-    super(t(`codex.provider.error.${code}`));
-    this.name = 'ProviderConfigError';
-  }
-}
 
 export interface ProviderInfo {
   provider: ApiService;
@@ -180,19 +174,6 @@ export function model(service: ApiService, value: string | undefined): string {
   if (service === 'deepseek') {
     if (!(DEEPSEEK_MODELS as readonly string[]).includes(value ?? '')) throw new ProviderConfigError('model');
   } else if (!value || value.length > 200 || /\s|[\x00-\x1f\x7f]/u.test(value)) throw new ProviderConfigError('model');
-  return value!;
-}
-
-/** An https endpoint, or http on this machine only (local servers), without credentials, query or fragment; the key
- *  is sent to it, so a plain-http remote host or a userinfo part is refused. */
-export function checkBaseUrl(value: string | undefined): string {
-  let url: URL;
-  try { url = new URL(value ?? ''); } catch { throw new ProviderConfigError('url'); }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  // The raw text too: an empty query or fragment ("…/v1?") parses to empty search/hash but would still be written
-  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password || /[?#\s\x00-\x1f\x7f]/u.test(value!)) {
-    throw new ProviderConfigError('url');
-  }
   return value!;
 }
 

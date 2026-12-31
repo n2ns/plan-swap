@@ -18,7 +18,8 @@ export function sharedFlag(read: () => boolean): boolean | undefined {
     return undefined;
   }
 }
-import { CLAUDE_API_SERVICES, CLAUDE_PROVIDER_FILES, CLAUDE_SERVICE_INFO, claudeProviderLabel, hasClaudeProviderMarker, readClaudeProviderInfo, type ProviderErrorCode } from './claudeProvider';
+import { CLAUDE_API_SERVICES, CLAUDE_PROVIDER_FILES, CLAUDE_SERVICE_INFO, claudeProviderLabel, hasClaudeProviderMarker, readClaudeProviderInfo } from './claudeProvider';
+import type { ProviderErrorCode } from './apiCards';
 import type { ClaudeModelCache } from './claudeModelCache';
 import { readClaudeUsage } from './claudeUsage';
 import { threshold, usageDisplay, usageThresholds } from './usageSettings';

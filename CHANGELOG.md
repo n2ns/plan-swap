@@ -5,6 +5,8 @@
 ### Fixed
 
 - The rename pencil no longer covers the terminal button or the plan tag beside an account name that just fits its line.
+- Linking an account to the default one now also names the default skills and plugins it could not link because their source is broken or unreadable.
+- A Codex API card that could not be created no longer leaves its folder behind, so the same name can be used again.
 
 ## [0.8.1] - 2026-12-26
 

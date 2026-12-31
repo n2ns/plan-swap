@@ -51,11 +51,13 @@ import { type TerminalCheck, type ToolDeps } from '../tools';
 import { joinSentences, t } from '../i18n';
 import type { CodexUsageHistory } from './codexUsageHistory';
 import {
-  API_SERVICES, DEEPSEEK_MODELS, PROVIDER_FILES, ProviderConfigError, SERVICE_INFO, checkBaseUrl, createProviderConfig,
+  API_SERVICES, DEEPSEEK_MODELS, PROVIDER_FILES, SERVICE_INFO, createProviderConfig,
   editProviderConfig, hasProviderMarker, model as checkModel, preserveProviderConfig, providerLabel, readProviderEditState, readProviderInfo, readProviderKey,
-  validateProviderConfig, type ApiService, type ProviderErrorCode,
+  validateProviderConfig, type ApiService,
 } from './codexProvider';
-import { fetchModels, ModelListError } from './providerModels';
+import { createAccountActions } from '../accountActions';
+import { checkBaseUrl, ProviderConfigError, type ProviderErrorCode } from '../apiCards';
+import { fetchModels } from '../providerModels';
 import type { ModelCache } from './modelCache';
 // Codex commands, panel message handling and the Codex panel data source. Command ids and restart behavior:
 // codex-design.md section 8 and docs/features.md. QuickPick items, messages and terminal names use labelFor; logic
@@ -324,7 +326,8 @@ export function codexPanelSource(store: CodexAccountStore, labels: LabelStore, h
  *   post addResult / renameResult, also when they throw.
  * - API card add: a new directory only; the sidebar form sends the service, endpoint (custom), key and the model chosen
  *   from the loaded list; the host validates them again, refusing a missing required key or an unusable endpoint before
- *   any directory exists, and writes provider files before sharing or registration. No key enters panel state.
+ *   any directory exists, and writes provider files before sharing or registration; a
+ *   failure after the folder was made deletes it through deleteCodexDir. No key enters panel state.
  *   providerModels answers with DeepSeek's catalog models or fetchModels of the endpoint (the typed key, else the saved
  *   key of the card being edited). saveProvider (model, endpoint for non-DeepSeek cards, key; empty keeps it) uses a
  *   fresh revision. Creation/edit never selects or restarts. Switch/terminal/conversion validate provider files;
@@ -338,6 +341,8 @@ export function codexPanelSource(store: CodexAccountStore, labels: LabelStore, h
  *   re-checks registration, effective/selected and busy state after the copy fallback too, then passes the copy-fallback
  *   and terminal-busy options to migrateCodexToShared (busy checked again at its start; both
  *   apply to its final link repair).
+ * - rename, share / unshare, remove, providerModels and saveProvider are createAccountActions (src/accountActions.ts) with
+ *   this module's guards, texts and conversions.
  * - remove: one blocked() guard for effective, selected and busy, before the flow and after every modal, including
  *   right before deleteCodexDir; a successful deletion calls store.unignore.
  * - terminal: a non-default Linux account whose dir has a C0 or DEL control character is refused; the fallback CLI's
@@ -591,71 +596,6 @@ export function registerCodexCommands(deps: CodexDeps): vscode.Disposable[] {
 
   const isService = (value: string): value is ApiService => (API_SERVICES as readonly string[]).includes(value);
 
-  // The model list for a form: DeepSeek's listed models (bound to its catalog), otherwise GET <endpoint>/models with the
-  // key typed in the form, or the saved key of the card being edited (dir) when none was typed
-  async function listProviderModels(msg: { service: string; baseUrl?: string; key: string; dir?: string }): Promise<{ models?: string[]; error?: string }> {
-    if (!isService(msg.service)) return { error: providerErrorText('format') };
-    if (msg.service === 'deepseek') return { models: [...DEEPSEEK_MODELS] };
-    let baseUrl: string;
-    let key = msg.key.trim();
-    try {
-      baseUrl = checkBaseUrl(msg.baseUrl?.trim() || SERVICE_INFO[msg.service].baseUrl);
-      if (!key && msg.dir) {
-        // A saved key goes only to its own card's service; another service is asked with the typed key alone. A
-        // changed endpoint is the user's choice: it gets the saved key, and the edit form says so
-        const card = panel.resolve(MODE, msg.dir);
-        if (card?.kind === 'named' && preserveProviderConfig(card.dir)) {
-          const saved = readProviderEditState(card.dir);
-          if (saved.hasKey && saved.service === msg.service) key = readProviderKey(card.dir);
-        }
-      }
-    } catch (err) {
-      return { error: providerErrorText(err instanceof ProviderConfigError ? err.code : 'file') };
-    }
-    if (/\s|[\x00-\x1f\x7f]/u.test(key)) return { error: providerErrorText('key') };
-    try {
-      const models = await fetchModels(baseUrl, key);
-      // A preset's list at its own endpoint is the service's list: keep it for the next form
-      if (msg.service !== 'custom' && baseUrl === SERVICE_INFO[msg.service].baseUrl) {
-        void deps.modelCache?.set(msg.service, models).then(() => panel.refresh()).catch(() => undefined);
-      }
-      return { models };
-    } catch (err) {
-      const e = err instanceof ModelListError ? err : new ModelListError('network');
-      return { error: e.code === 'http' ? t('codex.provider.modelsHttp', { status: e.status ?? 0 }) : t(e.code === 'format' ? 'codex.provider.modelsFormat' : 'codex.provider.modelsNetwork') };
-    }
-  }
-
-  // The edit form's values; key '' keeps the saved key. Errors carry no config text
-  async function saveProvider(account: CodexAccount, msg: { model: string; baseUrl?: string; key: string; service?: string }): Promise<string | undefined> {
-    try {
-      if (msg.service !== undefined && !isService(msg.service)) return providerErrorText('format');
-      const before = readProviderEditState(account.dir);
-      const registered = store.find(account.name);
-      if (!registered || !samePath(registered.dir, account.dir)) return providerErrorText('changed');
-      const service = msg.service ?? before.service;
-      editProviderConfig(account.dir, { service, model: msg.model.trim(), key: msg.key.trim(), baseUrl: service === 'deepseek' ? undefined : msg.baseUrl?.trim() }, before.revision);
-      return undefined;
-    } catch (err) {
-      return joinSentences(t('codex.provider.editFailed'), providerErrorText(err instanceof ProviderConfigError ? err.code : 'write'));
-    } finally {
-      panel.refresh();
-    }
-  }
-
-  // Rename: only named rows (the default and external rows cannot be renamed); label equal to name clears the alias
-  async function rename(dir: string, label: string): Promise<string | undefined> {
-    const account = panel.resolve(MODE, dir);
-    if (!account || account.kind !== 'named') return undefined;
-    const existing = store.all().map((a) => ({ name: a.name, label: labelOf(a) }));
-    const error = labels.validate(label, account.name, existing);
-    if (error) return error;
-    const value = label.trim();
-    await labels.set(account.name, value === account.name ? undefined : value);
-    panel.refresh();
-    return undefined;
-  }
-
   // shared: link everything but the login to the default account; otherwise copy its configuration once
   async function addAccount(name: string, shared: boolean, provider?: ApiCardInput): Promise<string | undefined> {
     const error = validateName(name, store, labels);
@@ -696,6 +636,7 @@ export function registerCodexCommands(deps: CodexDeps): vscode.Disposable[] {
     return undefined;
   }
 
+  // An API card always gets a new folder; a failure after it was made deletes it again (deleteCodexDir only)
   async function addProviderAccount(name: string, shared: boolean, input: ApiCardInput): Promise<string | undefined> {
     const account: CodexAccount = { name, dir: codexAccountDir(name) };
     if (lstatOrUndefined(account.dir)) return t('codex.provider.dirExists', { dir: account.dir });
@@ -713,17 +654,18 @@ export function registerCodexCommands(deps: CodexDeps): vscode.Disposable[] {
     const error = validateName(name, store, labels);
     if (error) return error;
     if (lstatOrUndefined(account.dir)) return t('codex.provider.dirExists', { dir: account.dir });
+    let created = false;
+    let seeded: ReturnType<typeof createProviderConfig>;
     try {
       // Unlike ordinary account registration, a provider card never adopts an existing directory.
       fs.mkdirSync(account.dir, { mode: 0o700 });
-      const seeded = createProviderConfig(account.dir, target.service, { model, key: key.trim(), baseUrl: target.baseUrl }, codexDefaultDir());
+      created = true;
+      seeded = createProviderConfig(account.dir, target.service, { model, key: key.trim(), baseUrl: target.baseUrl }, codexDefaultDir());
       if (shared) {
         const options = await askCopyFallback(account.dir, 'Codex');
         validateProviderConfig(account.dir);
         const report = ensureCodexLinks(account.dir, { ...options, busy: linkBusy(account) });
-        if (!isSharedCodexAccount(account.dir)) {
-          return t('codex.provider.createFailed', { dir: account.dir });
-        }
+        if (!isSharedCodexAccount(account.dir)) throw new Error('not linked');
         const notes = describeShareReport(report);
         if (notes) void vscode.window.showWarningMessage(t('share.addNotes', { name, notes }));
       } else {
@@ -731,146 +673,52 @@ export function registerCodexCommands(deps: CodexDeps): vscode.Disposable[] {
       }
       validateProviderConfig(account.dir);
       await store.add(account);
-      if (seeded.skipped.length) {
-        void vscode.window.showInformationMessage(t('codex.provider.seedSkipped', { list: seeded.skipped.join(', ') }));
-      }
-      panel.refresh();
-      return undefined;
     } catch (err) {
+      if (created) {
+        try { await deleteCodexDir(account.dir, processNames); } catch { /* left for the user; the message names the folder */ }
+      }
       // Provider write failures never serialize config input or an arbitrary exception into the Webview.
       const reason = err instanceof ProviderConfigError ? providerErrorText(err.code) : t('codex.provider.error.write');
       return joinSentences(t('codex.provider.createFailed', { dir: account.dir }), reason);
     }
-  }
-
-  // Converts an independent account to a shared one after a modal confirmation
-  async function shareAccount(account: CodexAccount): Promise<void> {
-    if (account.name === CODEX_DEFAULT_NAME || isSharedCodexAccount(account.dir)) return;
-    if (!providerReady(account.dir)) return;
-    if (effectiveAlias(account) || selectedAlias(account)) {
-      void vscode.window.showWarningMessage(t('share.current', { label: labelOf(account) }));
-      return;
-    }
-    const ok = t('share.confirmButton');
-    const picked = await vscode.window.showWarningMessage(t(preserveProviderConfig(account.dir) ? 'codex.provider.shareConfirm'
-      : isWindows() ? 'share.confirmCodexWindows' : 'share.confirmCodex', { label: labelOf(account), dir: account.dir }), { modal: true }, ok);
-    if (picked !== ok) return;
-    // Re-checked after the modal: another window may have selected the account meanwhile
-    if (effectiveAlias(account) || selectedAlias(account)) {
-      void vscode.window.showWarningMessage(t('share.current', { label: labelOf(account) }));
-      return;
-    }
-    if (busy(account)) {
-      void vscode.window.showWarningMessage(codexBusyText(account.dir, labelOf(account), processNames));
-      return;
-    }
-    const linkOptions = await askCopyFallback(account.dir, 'Codex');
-    // The Windows fallback can show another modal; every account guard must hold after it too.
-    const registered = store.find(account.name);
-    if (!registered || !samePath(registered.dir, account.dir)) {
-      panel.refresh();
-      return;
-    }
-    if (effectiveAlias(account) || selectedAlias(account)) {
-      void vscode.window.showWarningMessage(t('share.current', { label: labelOf(account) }));
-      return;
-    }
-    if (busy(account)) {
-      void vscode.window.showWarningMessage(codexBusyText(account.dir, labelOf(account), processNames));
-      return;
-    }
-    try {
-      if (!providerReady(account.dir)) return;
-      const report = migrateCodexToShared(account.dir, account.name, '/proc', { ...linkOptions, busy: linkBusy(account) });
-      void vscode.window.showInformationMessage(t(isSharedCodexAccount(account.dir) ? 'share.done' : 'share.incomplete', { label: labelOf(account), summary: describeShareReport(report) || t('share.nothingElse') }));
-    } catch (err) {
-      void vscode.window.showErrorMessage(t('share.failed', { label: labelOf(account), error: errText(err) }));
+    if (seeded.skipped.length) {
+      void vscode.window.showInformationMessage(t('codex.provider.seedSkipped', { list: seeded.skipped.join(', ') }));
     }
     panel.refresh();
+    return undefined;
   }
 
-  // Converts a shared account back to an independent one after a modal confirmation; sessions stay in ~/.codex
-  async function unshareAccount(account: CodexAccount): Promise<void> {
-    if (account.name === CODEX_DEFAULT_NAME || !isSharedCodexAccount(account.dir)) return;
-    if (!providerReady(account.dir)) return;
-    if (effectiveAlias(account) || selectedAlias(account)) {
-      void vscode.window.showWarningMessage(t('unshare.current', { label: labelOf(account) }));
-      return;
-    }
-    const ok = t('unshare.confirmButton');
-    const picked = await vscode.window.showWarningMessage(t(preserveProviderConfig(account.dir) ? 'codex.provider.unshareConfirm'
-      : isWindows() ? 'unshare.confirmCodexWindows' : 'unshare.confirmCodex', { label: labelOf(account), dir: account.dir }), { modal: true }, ok);
-    if (picked !== ok) return;
-    if (effectiveAlias(account) || selectedAlias(account)) {
-      void vscode.window.showWarningMessage(t('unshare.current', { label: labelOf(account) }));
-      return;
-    }
-    if (busy(account)) {
-      void vscode.window.showWarningMessage(codexBusyText(account.dir, labelOf(account), processNames));
-      return;
-    }
-    try {
-      if (!providerReady(account.dir)) return;
-      const r = makeCodexIndependent(account.dir, account.name);
-      const done = t('unshare.done', { label: labelOf(account), removed: r.removed.length, copied: r.copied.join(', ') || t('unshare.nothingCopied') });
-      const skipped = r.skipped.length ? t('unshare.skipped', { list: r.skipped.map((s) => `${s.file} (${s.reason})`).join(', ') }) : '';
-      void vscode.window.showInformationMessage(joinSentences(...[done, skipped].filter(Boolean)));
-    } catch (err) {
-      void vscode.window.showErrorMessage(t('unshare.failed', { label: labelOf(account), error: errText(err) }));
-    }
-    panel.refresh();
-  }
-
-  // confirmed: the panel already did an inline confirmation; Command Palette entries need a modal confirmation
-  async function removeAccount(account: CodexAccount, confirmed: boolean): Promise<void> {
-    if (account.name === CODEX_DEFAULT_NAME || !store.find(account.name)) return;
-    // Capture the alias before labels.remove clears it, so the prompts below still show it
-    const label = labelOf(account);
-    // Re-checked after every modal: another window may have selected the account, or a Codex process (daemon or,
-    // on Windows, the account's terminal) started meanwhile
-    const blocked = (): boolean => {
-      if (effectiveAlias(account)) {
-        void vscode.window.showWarningMessage(t('codex.removeEffective', { label }));
-        return true;
-      }
-      if (selectedAlias(account)) {
-        void vscode.window.showWarningMessage(t('codex.removeSelected', { label }));
-        return true;
-      }
-      if (busy(account)) {
-        void vscode.window.showWarningMessage(codexBusyText(account.dir, label, processNames));
-        return true;
-      }
-      return false;
-    };
-    if (blocked()) return;
-    if (!confirmed) {
-      const deleteLabel = t('common.delete');
-      const ok = await vscode.window.showWarningMessage(t('codex.removeConfirm', { label }), { modal: true }, deleteLabel);
-      if (ok !== deleteLabel || blocked()) return;
-    }
-
-    const shared = isSharedCodexAccount(account.dir);
-    await store.remove(account.name);
-    await labels.remove(account.name);
-    await exclusions?.remove(account.name);
-    panel.refresh();
-
-    const detail = t(shared ? 'share.removeDirDetail' : 'codex.removeDirDetail');
-    const deleteDirLabel = t('common.deleteDir');
-    const delDir = await vscode.window.showWarningMessage(
-      t('account.removeDirPrompt', { label, dir: account.dir }),
-      { modal: true, detail },
-      deleteDirLabel,
-    );
-    if (delDir !== deleteDirLabel || blocked()) return;
-    try {
-      await deleteCodexDir(account.dir, processNames);
-      await store.unignore(account.dir);
-    } catch (err) {
-      void vscode.window.showErrorMessage(t('account.deleteDirFailed', { error: errText(err) }));
-    }
-  }
+  // The operations both vendors carry out alike, with the Codex guards, texts and conversions. In use: the effective or
+  // the selected account
+  const conversionText = { share: { windows: 'share.confirmCodexWindows', other: 'share.confirmCodex' }, unshare: { windows: 'unshare.confirmCodexWindows', other: 'unshare.confirmCodex' } } as const;
+  const { rename, listProviderModels, saveProvider, shareAccount, unshareAccount, removeAccount } = createAccountActions<CodexAccount, ApiService>({
+    mode: MODE, vendor: 'Codex', defaultName: CODEX_DEFAULT_NAME, panel, store, labels, exclusions, refresh: () => panel.refresh(),
+    cards: {
+      isCard: preserveProviderConfig, isService,
+      info: (service) => ({ baseUrl: SERVICE_INFO[service].baseUrl, fixedModels: service === 'deepseek' ? DEEPSEEK_MODELS : undefined }),
+      fetchModels: (_service, baseUrl, key) => fetchModels(baseUrl, key),
+      cacheModels: async (service, models) => deps.modelCache?.set(service, models),
+      errorText: providerErrorText, readKey: readProviderKey, readEditState: readProviderEditState,
+      edit: (dir, fields, before) => {
+        const service = fields.service ?? before.service;
+        editProviderConfig(dir, { ...fields, service, baseUrl: service === 'deepseek' ? undefined : fields.baseUrl }, before.revision);
+      },
+    },
+    ready: (account) => providerReady(account.dir), isShared: isSharedCodexAccount, busy, linkBusy,
+    inUse: (account) => effectiveAlias(account) || selectedAlias(account),
+    busyText: (account, label) => codexBusyText(account.dir, label, processNames),
+    confirmText: (action, account, params) => t(preserveProviderConfig(account.dir) ? `codex.provider.${action}Confirm`
+      : conversionText[action][isWindows() ? 'windows' : 'other'], params),
+    share: (account, _label, options) => migrateCodexToShared(account.dir, account.name, '/proc', options),
+    unshare: (account) => makeCodexIndependent(account.dir, account.name),
+    removal: {
+      inUseText: (account, label) => (effectiveAlias(account) ? t('codex.removeEffective', { label })
+        : selectedAlias(account) ? t('codex.removeSelected', { label }) : undefined),
+      confirmText: (label) => t('codex.removeConfirm', { label }),
+      detail: (shared) => t(shared ? 'share.removeDirDetail' : 'codex.removeDirDetail'),
+      deleteDir: (dir) => deleteCodexDir(dir, processNames),
+    },
+  });
 
   function openTerminal(account: CodexAccount, login: boolean): void {
     // A Windows terminal would sign in to the Windows-side directory, which the WSL-side Codex never reads

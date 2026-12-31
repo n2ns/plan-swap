@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  CLAUDE_API_SERVICES, CLAUDE_PROVIDER_FILES, CLAUDE_SERVICE_INFO, NO_KEY_PLACEHOLDER, ProviderConfigError, assertClaudeProviderFilesLocal,
+  CLAUDE_API_SERVICES, CLAUDE_PROVIDER_FILES, CLAUDE_SERVICE_INFO, NO_KEY_PLACEHOLDER, assertClaudeProviderFilesLocal,
   claudeModelsUrl, claudeProviderLabel, createClaudeProviderConfig, editClaudeProviderConfig, hasClaudeProviderMarker,
   readClaudeProviderEditState, readClaudeProviderInfo, readClaudeProviderKey, validateClaudeProviderConfig, type ClaudeApiService,
 } from '../src/claudeProvider';
-import { fetchModels } from '../src/codex/providerModels';
+import { ProviderConfigError } from '../src/apiCards';
+import { fetchModels } from '../src/providerModels';
 import { FILE_SYMLINKS, makeTempHome, snapshot, type TempHome } from './helpers';
 
 let temp: TempHome;

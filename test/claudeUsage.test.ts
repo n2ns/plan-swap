@@ -10,7 +10,8 @@ import {
   type ClaudeUsageChild, type ClaudeUsageSpawn,
 } from '../src/claudeUsage';
 import { ClaudeUsageMonitor, ClaudeUsageQueries, type ClaudeUsageState } from '../src/claudeUsageMonitor';
-import { StatusBar, claudeUsageFailureText, claudeUsageParts } from '../src/statusBar';
+import { StatusBar, claudeUsageParts } from '../src/statusBar';
+import { claudeUsageFailureText } from '../src/usageText';
 import { htmlText, statusBarItems, tooltipText, setConfig, resetConfig } from './stubs/vscode';
 import { claudePanelSource, SHOW_MODEL_LIMITS_SETTING } from '../src/accountsPanel';
 import { AccountStore } from '../src/accounts';
