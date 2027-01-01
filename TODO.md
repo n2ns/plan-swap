@@ -36,6 +36,14 @@ Open issues left over from the shared / independent accounts work (2026-09-26). 
 - **Status bar text, warning background and tooltip** are covered by unit tests only; a headless preview cannot render the status bar. Look at them in a real editor in light, dark and high-contrast themes and in every UI language ([Claude usage checks](docs/manual-verification.md#claude-usage-limits), step 8).
 - **Claude usage limits** ([Claude design 6.9](docs/design.md#69-claude-usage-limits)). Real-account checks not covered yet: API-key, revoked and provider sign-ins, Windows named accounts, a non-English locale and time zone, a PATH-installed `claude` or `claude.cmd`, cancellation or re-login during a query, and native Linux outside WSL ([manual checks](docs/manual-verification.md#claude-usage-limits)). The endpoint's own rate limits stay unobserved ([research](docs/research/claude-usage.md#rate-limiting)).
 
+## Feature ideas
+
+- **"Use first" mark for accounts (deferred by the user on 2027-01-01).** Today an account is suggested only once the current one runs low, ranked by its lowest remaining percentage (`recommend` in `src/recommend.ts`). Idea, as ZoneTerm's usage panel does it: rank accounts by the quota that would be lost at the reset.
+  - Surplus: the percentage left of the longest general window that has a reset time, normally the week, minus the percentage of that window's time left. A positive surplus is lost unless the account is used faster than evenly.
+  - On the Claude and Codex pages, mark the account with the highest positive surplus that can be used now with "Use first", and give the reason on hover, for example "56% to spare, lost at the reset". Show no mark when the surplus is tiny, and never mark an account excluded from recommendations or one with a used-up window.
+  - Rank the low-limit recommendation by surplus too. Leave the agy page unchanged.
+  - Checks: unit tests for the ranking, and the Webview checks in all six languages.
+
 ## UI polish
 
 - **Tools stay reachable with many accounts.** The account heading, cards and Tools scroll as one block between the sticky tabs and the footer, so with many cards Tools ends up below the fold. Options discussed on 2026-10-03, not yet decided: (1) make the Tools section sticky at the bottom (a few CSS lines; the heading and its Add / Refresh buttons still scroll away); (2) scroll only the card list, keeping the banners, the heading with the add form and Tools fixed (needs a minimum list height and a fallback to whole-page scrolling in short panels). Either needs the preview checks and a UI test asserting Tools stays visible with many cards.
